@@ -28,6 +28,7 @@ DEFAULTS = {
     "whatsapp_contacts": [],                   # names JARVIS may message by voice ("tell Ana I'm late"), always asking first
     "interruptible": True,                     # keep the mic on while JARVIS talks so you can cut him off (headphones)
     "graph": "",                               # path to an .html graph of your notes (e.g. graphify-out/graph.html): adds a Graph tab to the panel
+    "christmas_hat": True,                     # Santa hat on the orb from Nov 25 to Jan 6 (orb menu: Christmas hat)
     "orb_gain": 8.0,                           # how much the orb rings open with the volume
     "gestures": False,                         # webcam hand gestures (train first: python -m jarvis.hands)
     "stt": "whisper",                          # "parakeet" = ~10x faster on CPU, same accuracy (jarvis/stt.py)

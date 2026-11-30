@@ -20,11 +20,11 @@ SCREEN = DATA / "screen.jpg"  # written on every "look at my screen"
 SIZE = 128  # canvas; with the voice the rings open up to ~63 px of radius
 TEXT = {
     "en": {"mute": "Mute microphone", "unmute": "Unmute microphone", "voice": "Voice", "english": "Speak answers in English",
-           "panel": "Open panel", "quit": "Quit", "no_panel": "The panel didn't start: port 18790 is busy (see data/jarvis.log).",
+           "panel": "Open panel", "hat": "Christmas hat", "quit": "Quit", "no_panel": "The panel didn't start: port 18790 is busy (see data/jarvis.log).",
            "eleven": "ElevenLabs voice…", "eleven_ask": "Paste your ElevenLabs API key\n(free at elevenlabs.io → Developers → API Keys).\nIt stays on this PC.",
            "eleven_ok": "Done: I'm using ElevenLabs now. Pick another voice in Voice."},
     "es": {"mute": "Silenciar micrófono", "unmute": "Activar micrófono", "voice": "Voz", "english": "Contestar hablando en inglés",
-           "panel": "Abrir panel", "quit": "Salir", "no_panel": "El panel no arrancó: el puerto 18790 está ocupado (ver data/jarvis.log).",
+           "panel": "Abrir panel", "hat": "Gorro navideño", "quit": "Salir", "no_panel": "El panel no arrancó: el puerto 18790 está ocupado (ver data/jarvis.log).",
            "eleven": "Voz de ElevenLabs…", "eleven_ask": "Pegá tu clave de API de ElevenLabs\n(gratis en elevenlabs.io → Developers → API Keys).\nQueda solo en esta PC.",
            "eleven_ok": "Listo: ahora uso ElevenLabs. Podés elegir otra voz en Voz."},
 }
@@ -114,7 +114,70 @@ def _frame(color: str, letter: str, phase: float, level: float, alive: bool):
     alpha = ImageChops.lighter(alpha, Image.new("L", (S, S), 2))  # invisible, but catches the mouse everywhere
     img = Image.composite(Image.new("RGB", (S, S), _mix(color, "#ffffff", 0.75)), Image.new("RGB", (S, S), color), hot)
     img.putalpha(alpha)
+    if HAT[0] and _christmas():
+        img.alpha_composite(_hat(phase, radius, level))
     return img.resize((SIZE, SIZE), Image.LANCZOS)
+
+
+HAT = [True]  # the orb menu's "Christmas hat" switch (settings: christmas_hat)
+
+
+def _christmas() -> bool:
+    t = time.localtime()
+    return t.tm_mon == 12 or (t.tm_mon == 11 and t.tm_mday >= 25) or (t.tm_mon == 1 and t.tm_mday <= 6)
+
+
+@lru_cache(maxsize=1)
+def _hat_arcs():
+    """Broken arcs like the orb's: (height on the hat 0 brim .. 1 tip, where it starts, how long, how fast, how bright)."""
+    import numpy as np
+    rng = np.random.default_rng(7)
+    def arcs(n, lo, hi):
+        return [rng.uniform(lo, hi, n), rng.uniform(0, 2 * math.pi, n), rng.uniform(0.6, 2.4, n),
+                rng.choice([-1, 1], n) * rng.uniform(0.3, 1.2, n), rng.uniform(0.7, 1, n)]
+    return arcs(46, 0.08, 0.95), arcs(22, -0.06, 0.06), arcs(16, 0, 1)  # red cone, white brim, white pompom
+
+
+def _hat(phase: float, radius: float, level: float):
+    """Santa hat drawn like the orb: red arcs sliding around the cone, white arcs for the brim and the pompom."""
+    import numpy as np
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+    S, c = SIZE * 2, SIZE
+    bx, by = c + 4, c - radius * 0.62 - 2 * math.sin(phase * 0.5)  # the brim sits on the top shell and bobs a little
+    w, k = radius * 0.7, 0.24  # brim half-width; k flattens circles into the tilted ellipse you see
+    tip = np.array([c + radius * 0.95 + 4 * math.sin(phase * 0.7), c - radius * 1.25 + 3 * math.cos(phase * 0.6)])
+    ctrl = np.array([bx + radius * 0.15, c - radius * 1.55])
+    cone, brim, pom = _hat_arcs()
+    t = np.linspace(0, 1, 14)
+    spin = phase * 0.6
+
+    def draw(arcs, center, size, width):  # one gray layer, brighter on the front like the orb's depth
+        layer = Image.new("L", (S, S), 0)
+        d = ImageDraw.Draw(layer)
+        for i in range(len(arcs[0])):
+            ang = arcs[1][i] + arcs[3][i] * spin + arcs[2][i] * t
+            cx, cy, r = center(arcs[0][i])
+            r = r * size(arcs[0][i], i)
+            pts = list(zip(cx + r * np.cos(ang), cy + r * k * np.sin(ang)))
+            light = arcs[4][i] * (0.25 + 0.75 * ((np.sin(ang).mean() + 1) / 2) ** 1.2)
+            d.line(pts, fill=int(240 * light), width=width)
+        return layer
+
+    def on_cone(h):  # center and radius of the cone's ring at height h
+        x, y = (1 - h) ** 2 * np.array([bx, by]) + 2 * (1 - h) * h * ctrl + h ** 2 * tip
+        return x, y, w * (1 - h) * 0.92
+    red = draw(cone, on_cone, lambda h, i: 1, 3)
+    white = draw(brim, lambda h: (bx, by + h * radius, w), lambda h, i: 1 + 0.05 * level * math.sin(phase * 2 + i), 4)
+    pr = radius * (0.2 + 0.02 * math.sin(phase * 1.3))
+    white = ImageChops.add(white, draw(pom, lambda h: (tip[0], tip[1] + (h - 0.5) * pr * 1.4, pr), lambda h, i: (1 - (2 * h - 1) ** 2) ** 0.5 / k * 0.25 + 0.1, 3))
+    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    for gray, rgb, boost in ((red, (235, 45, 55), 1), (white, (255, 255, 255), 1.7)):
+        gray = gray.point(lambda v: min(255, int(v * boost)))
+        alpha = ImageChops.lighter(gray, gray.filter(ImageFilter.GaussianBlur(1.5)).point(lambda v: min(255, int(v * 1.3))))
+        piece = Image.new("RGBA", (S, S), rgb)
+        piece.putalpha(alpha)
+        out = Image.alpha_composite(out, piece)
+    return out
 
 
 def _layered(hwnd: int, img, x: int, y: int) -> None:
@@ -198,6 +261,11 @@ class Orb:
             self.english = tk.BooleanVar(value=english)
             self.menu.add_checkbutton(label=self.t["english"], variable=self.english,
                                       command=lambda: on_english(self.english.get()))
+        from . import settings
+        HAT[0] = settings.load().get("christmas_hat", True)
+        if _christmas():  # only in season: Nov 25 .. Jan 6
+            self.hat = tk.BooleanVar(value=HAT[0])
+            self.menu.add_checkbutton(label=self.t["hat"], variable=self.hat, command=self._toggle_hat)
         self.menu.add_command(label=self.t["panel"], command=self._open_panel)
         self.menu.add_command(label=self.t["quit"], command=self.on_quit)
 
@@ -210,6 +278,11 @@ class Orb:
         self._drain()
 
     # --- safe to call from other threads ---
+    def _toggle_hat(self) -> None:
+        from . import settings
+        HAT[0] = self.hat.get()
+        settings.save("christmas_hat", HAT[0])
+
     def set_state(self, state: str) -> None:
         self.queue.put(("state", state))
 
