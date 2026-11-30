@@ -385,6 +385,7 @@
             <button class="btn" data-c="screenshot" data-t="shot">Screenshot</button>
             <button class="btn" data-c="folder" data-t="folder">Open data folder</button>
             <button class="btn" data-c="restart_agent" id="cRestart" data-t="restartagent">Restart agent</button>
+            <button class="btn" data-c="house" id="cHouse"></button>
             <button class="btn" data-task="personalize" data-t="personalize">Personalize JARVIS</button>
             <button class="btn" data-task="create-mode" data-t="newmode">Create a mode</button>
           </div></div>
@@ -475,6 +476,8 @@ const T = {
     control: "Control", controllead: "Your agent's brain, your music and quick switches.", quick: "Quick actions",
     shot: "Screenshot", folder: "Open data folder", restartagent: "Restart agent", switches: "Switches",
     now: "Now using", fallbacks: "if it fails", inuse: "in use", modelset: "Model changed. New messages use it.",
+    tobig: "Move to OpenClaw", tolight: "Move to the light house", moving: "Moving…",
+    housego: "Moving. OpenClaw takes ~1 min; he says when he's there.",
     nomodelset: "Your agent picks its model itself (Hermes: run 'hermes model').",
     speak_english: "Answer out loud in English", interruptible: "Let me cut him off while he talks (headphones)",
     morning: "Good morning, sir.", afternoon: "Good afternoon, sir.", evening: "Good evening, sir.",
@@ -507,6 +510,8 @@ const T = {
     control: "Control", controllead: "El cerebro de tu agente, tu música y ajustes rápidos.", quick: "Acciones rápidas",
     shot: "Captura de pantalla", folder: "Abrir carpeta de datos", restartagent: "Reiniciar agente", switches: "Ajustes",
     now: "Usando ahora", fallbacks: "si falla", inuse: "en uso", modelset: "Modelo cambiado. Los mensajes nuevos ya lo usan.",
+    tobig: "Pasar a OpenClaw", tolight: "Pasar a la casa liviana", moving: "Mudándose…",
+    housego: "Mudándose. OpenClaw tarda ~1 min; te avisa cuando llega.",
     nomodelset: "Tu agente elige su modelo solo (Hermes: corré 'hermes model').",
     speak_english: "Responder en voz alta en inglés", interruptible: "Poder cortarlo mientras habla (con auriculares)",
     morning: "Buenos días, señor.", afternoon: "Buenas tardes, señor.", evening: "Buenas noches, señor.",
@@ -816,6 +821,9 @@ async function loadControl() {
     b.disabled = true; if ((await post("/api/control", {action: "model", value: b.dataset.model})).ok) toast(t("modelset")); loadControl();
   });
   $("cRestart").hidden = !d.restart;
+  const h = d.house || {}, hb = $("cHouse");
+  hb.hidden = !h.can; hb.dataset.v = h.where === "light" ? "big" : "light";
+  hb.textContent = h.moving ? t("moving") : t(h.where === "light" ? "tobig" : "tolight"); hb.disabled = !!h.moving;
   $("cSettings").innerHTML = Object.entries(d.settings || {}).map(([k, on]) =>
     `<label class="fact"><span>${t(k)}</span><input type="checkbox" data-set="${k}" ${on ? "checked" : ""}></label>`).join("");
   $("cSettings").querySelectorAll("[data-set]").forEach(c => c.onchange = () => post("/api/control", {action: "setting", value: c.dataset.set}));
@@ -825,6 +833,7 @@ document.querySelectorAll("[data-c]").forEach(b => b.addEventListener("click", a
   let v = b.dataset.v || "";
   if (v === "toggle") v = lastMusic.state === "playing" ? "pause" : "play";
   b.disabled = true; await post("/api/control", {action: b.dataset.c, value: v}); b.disabled = false;
+  if (b.dataset.c === "house") { toast(t("housego")); setTimeout(loadControl, 1500); setTimeout(loadControl, 60000); }
 }));
 
 async function loadLogs() {

@@ -619,11 +619,14 @@ def automation(job_id: str, action: str, data: dict | None = None) -> str | None
 # ---------- control: model, music, quick actions, settings ----------
 
 OPENCLAW_JSON = Path.home() / ".openclaw" / "openclaw.json"
+LIGHT_MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]  # the light house is one `claude`: Claude only
 TOGGLES = ("speak_english", "interruptible")
 
 
 def models() -> dict:
     """OpenClaw: the primary model and the ones its allowlist lets you pick. Others: read-only."""
+    if kind() == "claude-cli":  # picked here, used from his next message on (brain switches it mid-conversation)
+        return {"current": settings.load()["agent"].get("model", ""), "allowed": LIGHT_MODELS, "fallbacks": [], "can_set": True}
     if kind() != "openclaw":
         return {"current": settings.load()["agent"].get("model", ""), "allowed": [], "fallbacks": [], "can_set": False}
     d = json.loads(OPENCLAW_JSON.read_text(encoding="utf-8-sig"))["agents"]["defaults"]
@@ -639,7 +642,9 @@ def models() -> dict:
 
 def control_info() -> dict:
     s = settings.load()
+    from . import house
     return {"models": _cached("models", 10, models), "settings": {k: bool(s[k]) for k in TOGGLES},
+            "house": {"where": house.where(), "moving": house._moving.locked(), "can": bool(s.get("agent_openclaw"))},
             "restart": bool(s["agent"].get("restart_command"))}
 
 
@@ -649,6 +654,10 @@ def control(action: str, value: str) -> str | None:
         info = models()
         if not info["can_set"] or value not in info["allowed"]:
             return "That model isn't in your agent's allowed list."
+        if kind() == "claude-cli":
+            settings.save("agent", {**settings.load()["agent"], "model": value})
+            _cache.pop("models", None)
+            return None
         r = subprocess.run(["openclaw.cmd", "config", "set", "agents.defaults.model.primary", value], capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
         _cache.pop("models", None); _cache.pop("main", None)
@@ -665,6 +674,12 @@ def control(action: str, value: str) -> str | None:
         _ps("volume", value)
     elif action == "setting" and value in TOGGLES:
         settings.save(value, not settings.load()[value])
+    elif action == "house" and value in ("light", "big"):  # by hand, e.g. when Claude's limit runs out
+        from . import house
+        if not settings.load().get("agent_openclaw"):
+            return "Only one house: add agent_openclaw to data/settings.json."
+        _in_thread(house.to_light if value == "light" else house.to_big)
+        _cache.pop("models", None); _cache.pop("agent", None)
     elif action == "restart_agent":
         brain._last_restart = 0.0
         return None if brain.restart() else "Set agent.restart_command in data/settings.json first."
