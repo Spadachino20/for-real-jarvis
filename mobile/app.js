@@ -32,11 +32,14 @@ const store = {
 };
 const state = { conv: store.get("conv"), convs: [], pcOnline: false, busy: false, forceCloud: store.get("forceCloud", false) };
 
-// texts
-document.querySelectorAll("[data-t]").forEach((e) => (e.textContent = T[e.dataset.t]));
-document.querySelectorAll("[data-ph]").forEach((e) => (e.placeholder = T[e.dataset.ph]));
-document.querySelectorAll("[data-aria]").forEach((e) => e.setAttribute("aria-label", T[e.dataset.aria]));
-document.documentElement.lang = LANG;
+// texts (views.js adds its own to T and runs this again)
+function translate() {
+  document.querySelectorAll("[data-t]").forEach((e) => { if (T[e.dataset.t]) e.textContent = T[e.dataset.t]; });
+  document.querySelectorAll("[data-ph]").forEach((e) => { if (T[e.dataset.ph]) e.placeholder = T[e.dataset.ph]; });
+  document.querySelectorAll("[data-aria]").forEach((e) => { if (T[e.dataset.aria]) e.setAttribute("aria-label", T[e.dataset.aria]); });
+  document.documentElement.lang = LANG;
+}
+translate();
 
 async function api(action, body = {}) {
   const r = await fetch("/api/jarvis", {
@@ -78,6 +81,7 @@ function setStatus(s) {
   const pc = state.pcOnline && !state.forceCloud;
   el.className = "status " + (pc ? "pc" : "cloud");
   el.textContent = pc ? T.pc : state.forceCloud ? T.cloudForced : T.cloudOff;
+  if (s && "pc_seen" in s) window.onStatus?.(s);  // the PC tab (views.js)
 }
 $("status").onclick = () => { state.forceCloud = !state.forceCloud; store.set("forceCloud", state.forceCloud); setStatus({ pc_online: state.pcOnline }); };
 async function refreshStatus() {

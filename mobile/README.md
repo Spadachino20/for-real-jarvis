@@ -11,6 +11,14 @@ An app for your phone (installable from the browser, no store) that talks to you
   it says so: it can't touch the PC. When the PC comes back, your agent gets what was said meanwhile.
 - Conversations are kept and can be resumed from either brain. "Main" is the orb's own conversation.
 - Talk with the 🎙️ button (Chrome on Android) and hear the answer (or turn on "read answers aloud").
+- **PC tab**: live CPU, RAM, disks and what's playing; your modes, music, volume, lock, and "see screen" (a screenshot
+  on your phone). Buttons are done by the bridge itself: no agent, no tokens. They need the PC on.
+- **Reminders**: set them from the phone; JARVIS says them out loud on the PC. With the PC off they wait and are set
+  when it comes on.
+- **Notes**: read and search your notes; a quick note goes to their inbox folder (`NOTES_INBOX`, default `buzon`), so
+  the pocket brain knows it at once and the PC files it as a `.md` when it's on.
+- **Study**: practice questions made from what your notes say you're studying (an exam, a subject), with a hint
+  before the answer and a "ask JARVIS" button that takes it to the chat. Needs the Gemini key.
 
 ```
 phone app (Vercel) ──► Supabase (meeting point) ◄── jarvis/phone.py on your PC (outbound only, every 2 s)

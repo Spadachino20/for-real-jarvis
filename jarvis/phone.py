@@ -22,6 +22,7 @@ from . import settings
 
 POLL_SEC = 2.0
 NOTES_EVERY_SEC = 600
+INFO_EVERY_SEC = 15  # how often the phone's PC tab gets fresh numbers
 TAGS = {"typed": "[PHONE: typed on the user's phone, away from the PC - keep it short, markdown is fine] ",
         "spoken": "[PHONE VOICE: spoken on the user's phone and read aloud - answer in 1-2 short sentences, no lists or markdown] "}
 SKIP_DIRS = {".git", ".obsidian", "graphify-out", "node_modules", ".trash"}
@@ -113,12 +114,110 @@ def note_files(folder: str) -> list[dict]:
     return out[:300]
 
 
+# ---------- the phone's buttons: done right here, no agent and no tokens ----------
+
+def snapshot() -> dict:
+    """What the phone's PC tab shows."""
+    from . import house, panel, reminders
+    info: dict = {"host": socket.gethostname(), "agent": settings.load()["agent"]["kind"], "name": settings.identity()["short"],
+                  "house": house.where(), "time": time.strftime("%H:%M")}
+    for key, sec, get in (("pc", 20, panel.pc), ("music", 8, panel.music), ("modes", 60, panel.modes)):
+        try:
+            info[key] = panel._cached(key, sec, get)
+        except Exception as e:  # noqa: BLE001 — a part that fails just stays out
+            print("phone: snapshot", key, type(e).__name__)
+    info["mode"] = {k: panel._mode.get(k) for k in ("name", "state", "result", "time", "active")}
+    info["reminders"] = sorted(reminders.load(), key=lambda r: r["at"])[:30]
+    return info
+
+
+def screenshot() -> str:
+    import base64
+    from PIL import Image
+    from . import brain
+    image = Image.open(brain.capture())
+    image.thumbnail((1400, 1400))
+    from io import BytesIO
+    buf = BytesIO()
+    image.convert("RGB").save(buf, "JPEG", quality=70)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def action(name: str, value: str = "") -> tuple[bool, str]:
+    """One button. Returns (ok, what to show)."""
+    from . import panel, reminders
+    if name in ("music", "volume"):
+        err = panel.control(name, value)
+        panel._cache.pop("music", None)
+        return err is None, err or "ok"
+    if name == "mode":
+        err = panel.run_mode(value, by="the phone")
+        return err is None, err or "ok"
+    if name == "mode_exit":
+        err = panel.run_mode(value, leaving=True, by="the phone")
+        return err is None, err or "ok"
+    if name == "screenshot":
+        return True, screenshot()
+    if name == "lock":
+        import ctypes
+        return bool(ctypes.windll.user32.LockWorkStation()), "ok"
+    if name == "reminder_remove":
+        return True, reminders.main(["remove", str(value)])
+    if name == "status":
+        return True, "ok"
+    return False, "unknown button"
+
+
+def inbox_item(item: dict, notes_folder: str) -> str:
+    """What waited for the PC: a reminder to set, a quick note to file."""
+    from . import reminders
+    p = item.get("payload") or {}
+    if item["kind"] == "reminder":
+        return reminders.main(["add", p["when"], p["text"], *([p["repeat"]] if p.get("repeat") else [])])
+    if item["kind"] == "note":
+        root = Path(notes_folder).expanduser() if notes_folder else settings.DATA / "phone-notes"
+        target = (root / p["path"]).resolve()
+        if root.resolve() not in target.parents or target.suffix != ".md":
+            return "note refused: bad path"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(p["content"], encoding="utf-8")
+        return f"note filed: {target}"
+    return "unknown"
+
+
 class Bridge:
     def __init__(self) -> None:
         self.busy = threading.Event()
         self.notes_hash, self.notes_at = "", 0.0
         self.online = False
         self.last_conv = ""  # the light house's last phone conversation
+        self.info_at = 0.0
+        self.fresh = False  # a button changed something: send new numbers at once
+
+    def _button(self, job: dict, c: dict) -> None:
+        a = job.get("args") or {}
+        try:
+            ok, reply = action(a.get("name", ""), str(a.get("value", "")))
+        except Exception as e:  # noqa: BLE001
+            ok, reply = False, f"{type(e).__name__}: {e}"[:200]
+        print(time.strftime("%H:%M:%S"), "phone button:", a.get("name"), a.get("value"), "->", "ok" if ok else reply)
+        self.fresh = True
+        try:
+            call("done", {"id": job["id"], "reply": reply, "ok": ok}, c, timeout=30)
+        except Exception as e:  # noqa: BLE001
+            print("phone: button result not sent:", type(e).__name__)
+
+    def _inbox(self, items: list[dict], c: dict) -> None:
+        done = []
+        for item in items:
+            try:
+                print(time.strftime("%H:%M:%S"), "phone inbox:", item["kind"], "->", inbox_item(item, c.get("notes", "")))
+            except Exception as e:  # noqa: BLE001 — a bad one must not block the rest forever
+                print("phone inbox:", item.get("kind"), type(e).__name__, e)
+            done.append(item["id"])
+        if done:
+            call("inbox_done", {"ids": done}, c)
+            self.fresh, self.notes_at = True, 0.0  # a filed note goes up to the pocket brain with the next sync
 
     def _work(self, job: dict, c: dict) -> None:
         try:
@@ -152,12 +251,19 @@ class Bridge:
         if not linked(c):
             time.sleep(30)  # not linked yet: look again later (linking needs no restart)
             return
-        info = {"host": socket.gethostname(), "agent": settings.load()["agent"]["kind"], "name": settings.identity()["short"]}
-        r = call("poll", {"info": info, "busy": self.busy.is_set()}, c)
+        args: dict = {"busy": self.busy.is_set()}
+        if self.fresh or time.time() - self.info_at > INFO_EVERY_SEC:
+            self.fresh, self.info_at = False, time.time()
+            args["info"] = snapshot()
+        r = call("poll", args, c)
         if not self.online:
             self.online = True
             print(time.strftime("%H:%M:%S"), "phone: linked, your phone can reach JARVIS on this PC")
-        if job := r.get("job"):
+        if r.get("inbox"):
+            self._inbox(r["inbox"], c)
+        if (job := r.get("job")) and job.get("kind") == "action":
+            threading.Thread(target=self._button, args=(job, c), daemon=True, name="phone-button").start()
+        elif job:
             self.busy.set()
             threading.Thread(target=self._work, args=(job, c), daemon=True, name="phone-job").start()
         try:

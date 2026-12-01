@@ -27,9 +27,11 @@ create index if not exists messages_conv on messages (conversation_id, id);
 
 create table if not exists jobs (                -- what the phone asks your PC
   id bigint generated always as identity primary key,
-  conversation_id uuid not null references conversations(id) on delete cascade,
+  conversation_id uuid references conversations(id) on delete cascade,   -- none for a button
   text text not null,
   voice boolean not null default false,
+  kind text not null default 'chat',            -- 'chat' (your agent) or 'action' (a button: done by the bridge itself)
+  params jsonb,
   status text not null default 'pending' check (status in ('pending', 'taken', 'done', 'error', 'expired')),
   reply text,
   created_at timestamptz not null default now(),
@@ -40,6 +42,14 @@ create index if not exists jobs_pending on jobs (status, id);
 
 create table if not exists pc_status (id int primary key default 1 check (id = 1), last_seen timestamptz, info jsonb);
 
+create table if not exists inbox (               -- what waits for the PC however long it's off: reminders, quick notes
+  id bigint generated always as identity primary key,
+  kind text not null,
+  payload jsonb not null,
+  created_at timestamptz not null default now(),
+  done_at timestamptz
+);
+
 create table if not exists notes (path text primary key, content text not null, updated_at timestamptz not null default now());
 
 alter table jarvis_keys enable row level security;
@@ -48,7 +58,8 @@ alter table messages enable row level security;
 alter table jobs enable row level security;
 alter table pc_status enable row level security;
 alter table notes enable row level security;
-revoke all on jarvis_keys, conversations, messages, jobs, pc_status, notes from anon, authenticated;
+alter table inbox enable row level security;
+revoke all on jarvis_keys, conversations, messages, jobs, pc_status, notes, inbox from anon, authenticated;
 
 insert into conversations (title, main)
 select 'Main', true where not exists (select 1 from conversations where main);
@@ -60,6 +71,7 @@ declare
   conv uuid := nullif(args->>'conversation', '')::uuid;
   j jobs;
   out jsonb;
+  busy boolean := coalesce((args->>'busy')::boolean, false);
 begin
   select role into who from jarvis_keys where hash = encode(digest(coalesce(secret, ''), 'sha256'), 'hex');
   if who is null then
@@ -110,7 +122,8 @@ begin
       return '{}'::jsonb;
 
     elsif action = 'enqueue' then
-      insert into jobs (conversation_id, text, voice) values (conv, args->>'text', coalesce((args->>'voice')::boolean, false))
+      insert into jobs (conversation_id, text, voice, kind, params)
+      values (conv, coalesce(args->>'text', ''), coalesce((args->>'voice')::boolean, false), coalesce(args->>'kind', 'chat'), args->'args')
       returning * into j;
       return jsonb_build_object('id', j.id);
 
@@ -120,24 +133,42 @@ begin
                                 'age', extract(epoch from now() - j.created_at));
 
     elsif action = 'notes' then
-      return coalesce((select jsonb_agg(jsonb_build_object('path', path, 'content', content) order by path) from notes), '[]'::jsonb);
+      return coalesce((select jsonb_agg(jsonb_build_object('path', path, 'content', content, 'updated_at', updated_at) order by path) from notes), '[]'::jsonb);
+
+    elsif action = 'inbox_add' then
+      insert into inbox (kind, payload) values (args->>'kind', args->'payload');
+      if args->>'kind' = 'note' then              -- the pocket brain sees it at once, the PC files it later
+        insert into notes (path, content) values (args->'payload'->>'path', args->'payload'->>'content')
+        on conflict (path) do update set content = excluded.content, updated_at = now();
+      end if;
+      return '{}'::jsonb;
+
+    elsif action = 'inbox' then
+      return coalesce((select jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'payload', payload, 'created_at', created_at) order by id)
+                         from inbox where done_at is null), '[]'::jsonb);
+
+    elsif action = 'inbox_cancel' then
+      delete from inbox where id = (args->>'id')::bigint and done_at is null;
+      return '{}'::jsonb;
     end if;
 
   elsif who = 'pc' then
     if action = 'poll' then
       insert into pc_status (id, last_seen, info) values (1, now(), args->'info')
-      on conflict (id) do update set last_seen = now(), info = excluded.info;
-      if coalesce((args->>'busy')::boolean, false) then
-        return '{}'::jsonb;                     -- still working on the last one: just say it's alive
-      end if;
+      on conflict (id) do update set last_seen = now(), info = coalesce(excluded.info, pc_status.info);
+      -- busy with an answer: buttons still go through, chat waits its turn
       update jobs set status = 'taken', taken_at = now()
-       where id = (select id from jobs where status = 'pending' order by id limit 1 for update skip locked)
+       where id = (select id from jobs where status = 'pending'
+                     and (kind <> 'chat' or not busy)
+                   order by id limit 1 for update skip locked)
       returning * into j;
+      out := jsonb_build_object('inbox', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'payload', payload) order by id)
+                                                    from inbox where done_at is null), '[]'::jsonb));
       if j.id is null then
-        return '{}'::jsonb;
+        return out;
       end if;
-      return jsonb_build_object('job', jsonb_build_object(
-        'id', j.id, 'text', j.text, 'voice', j.voice, 'conversation', j.conversation_id,
+      return out || jsonb_build_object('job', jsonb_build_object(
+        'id', j.id, 'text', j.text, 'voice', j.voice, 'conversation', j.conversation_id, 'kind', j.kind, 'args', j.params,
         'main', (select main from conversations where id = j.conversation_id),
         -- what was said in this conversation since your PC last answered in it (e.g. while it was off)
         'context', coalesce((select jsonb_agg(jsonb_build_object('role', role, 'content', content, 'brain', brain) order by id) from (
@@ -157,10 +188,14 @@ begin
       end if;
       update jobs set status = case when coalesce((args->>'ok')::boolean, false) then 'done' else 'error' end,
              reply = args->>'reply', done_at = now() where id = j.id;
-      if coalesce((args->>'ok')::boolean, false) and coalesce(args->>'reply', '') <> '' then
+      if j.kind = 'chat' and coalesce((args->>'ok')::boolean, false) and coalesce(args->>'reply', '') <> '' then
         insert into messages (conversation_id, role, content, brain) values (j.conversation_id, 'assistant', args->>'reply', 'pc');
         update conversations set updated_at = now() where id = j.conversation_id;
       end if;
+      return '{}'::jsonb;
+
+    elsif action = 'inbox_done' then
+      update inbox set done_at = now() where id in (select (x)::bigint from jsonb_array_elements_text(args->'ids') x);
       return '{}'::jsonb;
 
     elsif action = 'notes' then

@@ -64,13 +64,14 @@ function systemPrompt(name, lang, voice, notesText) {
   ].join("\n");
 }
 
-async function gemini(system, history, useSearch = true, model = env("GEMINI_MODEL", "gemini-flash-latest")) {
+async function gemini(system, history, useSearch = true, model = env("GEMINI_MODEL", "gemini-flash-latest"), json = false) {
   const body = {
     systemInstruction: { parts: [{ text: system }] },
     contents: history.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
-    generationConfig: { temperature: 0.7, maxOutputTokens: 1024 },
+    generationConfig: { temperature: json ? 0.9 : 0.7, maxOutputTokens: json ? 2048 : 1024,
+                        ...(json ? { responseMimeType: "application/json" } : {}) },
   };
-  if (useSearch) body.tools = [{ google_search: {} }];
+  if (useSearch && !json) body.tools = [{ google_search: {} }];
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST", headers: { "x-goog-api-key": env("GEMINI_API_KEY"), "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -78,8 +79,8 @@ async function gemini(system, history, useSearch = true, model = env("GEMINI_MOD
   if (r.status === 429) {
     const e = new Error("quota"); e.quota = true; throw e;
   }
-  if (r.status === 404 && model !== "gemini-2.5-flash") return gemini(system, history, useSearch, "gemini-2.5-flash");
-  if (r.status === 400 && useSearch) return gemini(system, history, false, model);  // a model without search
+  if (r.status === 404 && model !== "gemini-2.5-flash") return gemini(system, history, useSearch, "gemini-2.5-flash", json);
+  if (r.status === 400 && useSearch && !json) return gemini(system, history, false, model);  // a model without search
   if (!r.ok) throw new Error(`gemini ${r.status}: ${(await r.text()).slice(0, 300)}`);
   const data = await r.json();
   return (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
@@ -103,6 +104,34 @@ async function cloudAnswer(conversation, voice, lang, note = "") {
   await db("say", { conversation, role: "assistant", content: reply, brain: "cloud" });
   return { done: true, brain: "cloud", reply, note };
 }
+
+// ---------- study: practice questions out of what the notes say you're studying ----------
+const QUIZ_LANG = (lang) => (lang === "en" ? "English" : "Spanish (the question itself may stay in English if the exam is in English, e.g. the SAT)");
+
+async function quizTopics(lang) {
+  const text = await gemini(
+    "You read a student's personal notes and list what they are studying or preparing (exams, subjects, topics to review). " +
+      'Reply JSON: {"topics": ["...", ...]} with 4 to 14 short, specific topics (e.g. "SAT Math: circles", "SAT R&W: evidence"), most important first. ' +
+      `If the notes mention nothing to study, return a few general useful ones. Topic names in ${QUIZ_LANG(lang)}.\n\n# Notes\n\n` + (await notes()),
+    [{ role: "user", content: "List the topics." }], false, undefined, true);
+  return JSON.parse(text).topics || [];
+}
+
+async function quiz(topic, lang, level) {
+  const text = await gemini(
+    "You are a tutor making ONE practice question for this student, at the level of the real exam they're preparing (see their notes). " +
+      "Never repeat the exact examples from the notes; make a new one. Multiple choice, 4 options, exactly one correct. " +
+      "The hint guides without giving the answer away (the student prefers a hint first). The explanation is short and step by step. " +
+      'Reply JSON: {"topic": "...", "question": "...", "options": ["A...", "B...", "C...", "D..."], "answer": 0, "hint": "...", "explanation": "..."} ' +
+      `(answer = index 0-3). Use plain text math like x^2, sqrt(3), (x-2)/(x+1); no LaTeX. Language: ${QUIZ_LANG(lang)}.\n\n# Notes\n\n` + (await notes()),
+    [{ role: "user", content: `Topic: ${topic || "pick one they need to review"}. Difficulty: ${level || "medium"}. Seed ${Math.random().toString(36).slice(2, 8)}.` }],
+    false, undefined, true);
+  const q = JSON.parse(text);
+  if (!Array.isArray(q.options) || q.options.length !== 4 || !(q.answer >= 0 && q.answer < 4)) throw new Error("bad quiz");
+  return q;
+}
+
+const slug = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "nota";
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
@@ -137,6 +166,53 @@ export default async function handler(req, res) {
         return res.json(await cloudAnswer(b.conversation, !!b.voice, lang));
       }
 
+      // ---------- the PC tab ----------
+      case "button": {  // a button on the phone, done by the PC's bridge (no agent, no tokens)
+        const status = await db("status");
+        if (!status.pc_online) return res.json({ done: true, ok: false, offline: true });
+        const job = await db("enqueue", { kind: "action", args: { name: String(b.name || ""), value: String(b.value ?? "") } });
+        return res.json({ done: false, job: job.id });
+      }
+      case "button_wait": {
+        const job = await db("job", { id: b.job });
+        if (job.status === "done" || job.status === "error") return res.json({ done: true, ok: job.status === "done", reply: job.reply });
+        if (job.status === "expired") return res.json({ done: true, ok: false, offline: true });
+        return res.json({ done: false });
+      }
+
+      // ---------- reminders and quick notes: they wait for the PC however long it's off ----------
+      case "reminder_add": {
+        const when = String(b.when || ""), text = String(b.text || "").trim().slice(0, 300);
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(when) || !text) return res.status(400).json({ error: "bad reminder" });
+        const repeat = ["daily", "weekdays", "weekly"].includes(b.repeat) ? b.repeat : "";
+        await db("inbox_add", { kind: "reminder", payload: { when, text, repeat } });
+        return res.json({ ok: true });
+      }
+      case "inbox":
+        return res.json(await db("inbox"));
+      case "inbox_cancel":
+        return res.json(await db("inbox_cancel", { id: b.id }));
+      case "notes":
+        return res.json(await db("notes"));
+      case "note_add": {
+        const text = String(b.text || "").trim().slice(0, 20000), title = String(b.title || "").trim().slice(0, 80) || text.split("\n")[0].slice(0, 60);
+        if (!text) return res.status(400).json({ error: "empty" });
+        const day = new Date().toLocaleDateString("en-CA", { timeZone: env("TIME_ZONE", "UTC") });
+        const path = `${env("NOTES_INBOX", "buzon")}/${day}-phone-${slug(title)}.md`;
+        const source = lang === "en" ? "Written by the user on their phone" : "Escrita por el usuario desde el celular";
+        await db("inbox_add", { kind: "note", payload: { path, content: `# ${title}\n\n${text}\n\n_${source}, ${day}._\n` } });
+        notesCache.at = 0;
+        return res.json({ ok: true, path });
+      }
+
+      // ---------- study ----------
+      case "quiz_topics":
+        if (!env("GEMINI_API_KEY")) return res.json({ error: lines(lang).noKey });
+        return res.json({ topics: await quizTopics(lang) });
+      case "quiz":
+        if (!env("GEMINI_API_KEY")) return res.json({ error: lines(lang).noKey });
+        return res.json(await quiz(String(b.topic || "").slice(0, 120), lang, String(b.level || "").slice(0, 20)));
+
       case "wait": {  // the phone asks how its message to the PC is going
         const job = await db("job", { id: b.job });
         if (job.status === "done") return res.json({ done: true, brain: "pc", reply: job.reply });
@@ -150,6 +226,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: "unknown action" });
   } catch (e) {
     console.error(e);
+    if (e.quota) return res.json({ error: lines(lang).quota });
     return res.status(500).json({ error: "server error" });
   }
 }

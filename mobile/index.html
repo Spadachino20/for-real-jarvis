@@ -38,13 +38,83 @@
       <button id="new" class="icon" data-aria="new">＋</button>
     </header>
 
-    <main id="chat" aria-live="polite"></main>
+    <div id="views">
+      <section id="view-chat" class="view">
+        <main id="chat" aria-live="polite"></main>
+        <form id="composer">
+          <button id="mic" type="button" class="icon round" data-aria="mic">🎙️</button>
+          <textarea id="text" rows="1" data-ph="write"></textarea>
+          <button id="send" type="submit" class="icon round" data-aria="send">➤</button>
+        </form>
+      </section>
 
-    <form id="composer">
-      <button id="mic" type="button" class="icon round" data-aria="mic">🎙️</button>
-      <textarea id="text" rows="1" data-ph="write"></textarea>
-      <button id="send" type="submit" class="icon round" data-aria="send">➤</button>
-    </form>
+      <section id="view-pc" class="view scroll" hidden>
+        <div class="card" id="pc-head"></div>
+        <div class="card" id="pc-music" hidden></div>
+        <div class="card"><h3 data-t="modes"></h3><div id="pc-modes" class="grid"></div><p id="pc-mode" class="dim small"></p></div>
+        <div class="card"><h3 data-t="actions"></h3>
+          <div class="grid">
+            <button class="tile" data-button="screenshot">📸<span data-t="screen"></span></button>
+            <button class="tile" data-button="lock">🔒<span data-t="lock"></span></button>
+            <button class="tile" data-button="volume" data-value="down">🔉<span data-t="volDown"></span></button>
+            <button class="tile" data-button="volume" data-value="up">🔊<span data-t="volUp"></span></button>
+            <button class="tile" data-button="volume" data-value="mute">🔇<span data-t="mute"></span></button>
+          </div>
+        </div>
+        <div class="card" id="pc-metrics"></div>
+      </section>
+
+      <section id="view-reminders" class="view scroll" hidden>
+        <form class="card" id="rem-form">
+          <h3 data-t="newReminder"></h3>
+          <input id="rem-text" maxlength="300" required data-ph="remWhat">
+          <div class="row">
+            <input id="rem-when" type="datetime-local" required>
+            <select id="rem-repeat">
+              <option value="" data-t="once"></option><option value="daily" data-t="daily"></option>
+              <option value="weekdays" data-t="weekdays"></option><option value="weekly" data-t="weekly"></option>
+            </select>
+          </div>
+          <button class="wide" type="submit" data-t="save"></button>
+          <p class="dim small" data-t="remHow"></p>
+        </form>
+        <div class="card"><h3 data-t="upcoming"></h3><ul id="rem-list" class="list"></ul></div>
+      </section>
+
+      <section id="view-notes" class="view scroll" hidden>
+        <div class="row sticky"><input id="notes-search" type="search" data-ph="search"><button id="note-new" class="icon round" data-aria="quickNote">✏️</button></div>
+        <form class="card" id="note-form" hidden>
+          <h3 data-t="quickNote"></h3>
+          <input id="note-title" maxlength="80" data-ph="noteTitle">
+          <textarea id="note-text" rows="4" required data-ph="noteText"></textarea>
+          <button class="wide" type="submit" data-t="saveNote"></button>
+          <p class="dim small" data-t="noteHow"></p>
+        </form>
+        <div id="notes-list"></div>
+        <article id="note-view" class="card" hidden></article>
+      </section>
+
+      <section id="view-study" class="view scroll" hidden>
+        <div class="card">
+          <div class="row between"><h3 data-t="practice"></h3><span id="score" class="dim small"></span></div>
+          <div id="topics" class="chips"></div>
+          <div class="row">
+            <select id="level"><option value="easy" data-t="easy"></option><option value="medium" data-t="medium" selected></option><option value="hard" data-t="hard"></option></select>
+            <button id="quiz-new" class="wide" data-t="newQuestion"></button>
+          </div>
+          <button id="topics-refresh" class="link small" data-t="refreshTopics"></button>
+        </div>
+        <div id="quiz" class="card" hidden></div>
+      </section>
+    </div>
+
+    <nav id="tabs">
+      <button data-tab="chat" class="on">💬<span data-t="tabChat"></span></button>
+      <button data-tab="pc">🖥️<span data-t="tabPc"></span></button>
+      <button data-tab="reminders">⏰<span data-t="tabReminders"></span></button>
+      <button data-tab="notes">📚<span data-t="tabNotes"></span></button>
+      <button data-tab="study">🎯<span data-t="tabStudy"></span></button>
+    </nav>
   </section>
 
   <!-- conversations -->
@@ -61,6 +131,9 @@
     </div>
   </aside>
 
+  <div id="modal" hidden><button id="modal-close" class="icon">✕</button><div id="modal-body"></div></div>
+
   <script src="/app.js"></script>
+  <script src="/views.js"></script>
 </body>
 </html>
