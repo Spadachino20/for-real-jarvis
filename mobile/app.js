@@ -12,6 +12,8 @@ const T = {
     pcWaiting: "Pasándoselo a tu PC…", tagPc: "PC", tagCloud: "Nube", empty: "Decime, señor.",
     delete: "¿Borrar esta conversación?", error: "No pude conectar. Revisá tu internet e intentá de nuevo.",
     noMic: "Este navegador no permite dictar. Probá con Chrome.", rename: "Nombre de la conversación:",
+    bootCore: "Iniciando núcleo", bootLink: "Enlace con la PC", bootOk: "en línea", bootCloud: "apagada · uso la nube",
+    bootMemory: "Cargando memoria", bootOnline: "Todos los sistemas en línea",
   },
   en: {
     password: "Password", enter: "Enter", wrong: "Wrong password.", offline: "No connection.",
@@ -22,6 +24,8 @@ const T = {
     pcWaiting: "Handing it to your PC…", tagPc: "PC", tagCloud: "Cloud", empty: "At your service, sir.",
     delete: "Delete this conversation?", error: "Couldn't connect. Check your internet and try again.",
     noMic: "This browser can't take dictation. Try Chrome.", rename: "Conversation name:",
+    bootCore: "Starting core", bootLink: "Link to the PC", bootOk: "online", bootCloud: "off · using the cloud",
+    bootMemory: "Loading memory", bootOnline: "All systems online",
   },
 }[LANG];
 
@@ -69,9 +73,28 @@ async function start() {
   $("name").textContent = r.name || "JARVIS";
   document.title = r.name || "J.A.R.V.I.S.";
   $("login").hidden = true; $("app").hidden = false;
+  boot(r.status);
   setStatus(r.status);
   await loadConversations();
   await openConversation(state.conv && state.convs.some((c) => c.id === state.conv) ? state.conv : state.convs[0]?.id);
+}
+
+// ---------- boot: the HUD powering up, every time you come in ----------
+function boot(status) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const b = $("boot");
+  $("boot-name").textContent = $("name").textContent;
+  $("boot-log").innerHTML = [T.bootCore, `${T.bootLink} · ${status?.pc_online ? T.bootOk : T.bootCloud}`, T.bootMemory, T.bootOnline]
+    .map((l, i) => `<li style="--d:${0.5 + i * 0.3}s">${l}</li>`).join("");  // only our own texts
+  b.hidden = false; b.classList.remove("out");
+  const done = () => {
+    clearTimeout(timer);
+    b.classList.add("out"); $("app").classList.add("boot");
+    setTimeout(() => { b.hidden = true; }, 450);
+    setTimeout(() => $("app").classList.remove("boot"), 1500);
+  };
+  const timer = setTimeout(done, 2400);
+  b.onclick = done;  // a tap skips it
 }
 
 // ---------- status: which brain answers ----------
@@ -139,7 +162,7 @@ async function openConversation(id) {
   const msgs = await api("messages", { conversation: id });
   const chat = $("chat");
   chat.innerHTML = "";
-  if (!msgs.length) chat.innerHTML = `<div class="empty"><canvas class="holo" width="520" height="520" aria-hidden="true"></canvas>${T.empty}</div>`;
+  $("view-chat").classList.toggle("talking", msgs.length > 0);  // the hologram: big in the middle, small on top once you talk
   msgs.forEach((m) => addMessage(m.role, m.content, m.brain));
   chat.scrollTop = chat.scrollHeight;
   document.querySelectorAll("#conversations li").forEach((li, i) => li.classList.toggle("active", state.convs[i]?.id === id));
@@ -152,14 +175,14 @@ function render(text) {  // tiny, safe markdown: **bold**, `code`, links
     .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
 }
 function addMessage(role, text, brain = "", cls = "") {
-  $("chat").querySelector(".empty")?.remove();
+  $("view-chat").classList.add("talking");
   const div = document.createElement("div");
   div.className = `msg ${role} ${cls}`;
   div.innerHTML = render(text);
   if (role === "assistant" && brain) {
     const tag = document.createElement("span");
     tag.className = "tag " + brain;
-    tag.textContent = "◆ " + (brain === "pc" ? T.tagPc : T.tagCloud);
+    tag.textContent = "● " + (brain === "pc" ? T.tagPc : T.tagCloud);
     div.appendChild(tag);
   }
   $("chat").appendChild(div);

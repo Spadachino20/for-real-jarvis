@@ -21,7 +21,7 @@
     const c = [...document.querySelectorAll("canvas.holo")].find((x) => x.offsetParent);
     if (!c) return;  // nothing on screen: no drawing, no battery
     last = now;
-    const g = c.getContext("2d"), W = c.width, C = W / 2;
+    const g = c.getContext("2d"), W = c.width, C = W / 2, thick = Math.min(3, Math.max(1, 200 / c.clientWidth));  // small on screen: thicker lines
     const st = (document.getElementById("orb")?.className || "").replace("orb", "").trim() || "idle";
     const alive = st === "speaking" || st === "listening";
     lvl += ((alive ? .55 + .35 * Math.sin(t * 2.2) : st === "thinking" ? .25 : 0) - lvl) * .06;
@@ -43,10 +43,10 @@
         k ? g.lineTo(x, y) : g.moveTo(x, y); d += z;
       }
       const alpha = a.a * (.08 + .92 * Math.pow(d / 13, 1.3));
-      g.globalAlpha = alpha * .18; g.lineWidth = a.w * 1.2 + 6; g.stroke();
-      g.globalAlpha = alpha; g.lineWidth = a.w * 1.2; g.stroke();
+      g.globalAlpha = alpha * .18; g.lineWidth = (a.w * 1.2 + 6) * thick; g.stroke();
+      g.globalAlpha = alpha; g.lineWidth = a.w * 1.2 * thick; g.stroke();
     }
-    for (const p of sparks) { const [x, y, z] = view(p.map((v) => v * (1 + lvl * .2))); g.globalAlpha = .2 + .8 * z; g.fillRect(x - 1.2, y - 1.2, 2.4, 2.4); }
+    for (const p of sparks) { const [x, y, z] = view(p.map((v) => v * (1 + lvl * .2))); g.globalAlpha = .2 + .8 * z; g.fillRect(x - 1.2 * thick, y - 1.2 * thick, 2.4 * thick, 2.4 * thick); }
     g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
   }
   requestAnimationFrame(frame);
