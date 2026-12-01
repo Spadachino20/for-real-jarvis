@@ -20,7 +20,7 @@ Object.assign(T, {
     back: "← Notas", noNotes: "Sin notas todavía.", updated: "Actualizada",
     practice: "Práctica", newQuestion: "Nueva pregunta", easy: "Fácil", medium: "Media", hard: "Difícil",
     refreshTopics: "Actualizar temas desde mis notas", loadingTopics: "Leyendo tus notas…", anyTopic: "Lo que más necesito",
-    thinkingQ: "Armando la pregunta…", hint: "💡 Pista", correct: "¡Correcto!", wrong: "No. La correcta es la", explain: "Explicación",
+    thinkingQ: "Armando la pregunta…", hint: "💡 Pista", correct: "¡Correcto!", wrongAns: "No. La correcta es la", explain: "Explicación",
     askJarvis: "Preguntale a JARVIS", next: "Otra", score: "aciertos",
     explainThis: "Explicame paso a paso esta pregunta de práctica y por qué la respuesta es esa:",
   },
@@ -42,7 +42,7 @@ Object.assign(T, {
     back: "← Notes", noNotes: "No notes yet.", updated: "Updated",
     practice: "Practice", newQuestion: "New question", easy: "Easy", medium: "Medium", hard: "Hard",
     refreshTopics: "Refresh topics from my notes", loadingTopics: "Reading your notes…", anyTopic: "What I need most",
-    thinkingQ: "Making the question…", hint: "💡 Hint", correct: "Correct!", wrong: "No. The right one is", explain: "Explanation",
+    thinkingQ: "Making the question…", hint: "💡 Hint", correct: "Correct!", wrongAns: "No. The right one is", explain: "Explanation",
     askJarvis: "Ask JARVIS", next: "Another", score: "right",
     explainThis: "Explain this practice question step by step, and why that's the answer:",
   },
@@ -288,7 +288,7 @@ function answer(i) {
     const n = Number(b.dataset.i);
     b.classList.toggle("right", n === q.answer); b.classList.toggle("bad", n === i && !ok); b.disabled = true;
   });
-  $("q-after").innerHTML = `<p class="${ok ? "ok" : "ko"}">${ok ? T.correct : `${T.wrong} ${"ABCD"[q.answer]}.`}</p>` +
+  $("q-after").innerHTML = `<p class="${ok ? "ok" : "ko"}">${ok ? T.correct : `${T.wrongAns} ${"ABCD"[q.answer]}.`}</p>` +
     `<p><b>${T.explain}:</b> ${esc(q.explanation)}</p>` +
     `<div class="row"><button class="wide" id="q-next">${T.next}</button><button class="link" id="q-ask">${T.askJarvis}</button></div>`;
   $("q-next").onclick = newQuestion;
