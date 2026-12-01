@@ -223,6 +223,17 @@ async function quiz(topic, lang, level) {
   return q;
 }
 
+// Waits here for the PC (up to 8 s) so the phone hears the moment the job is picked up or answered, instead of
+// asking again and again: one request per change, and no second and a half lost between asks.
+async function waitJob(id, seenTaken) {
+  const until = Date.now() + 8000;
+  for (;;) {
+    const job = await db("job", { id });
+    if (!["pending", "taken"].includes(job.status) || (job.status === "taken" && !seenTaken) || Date.now() > until) return job;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}
+
 const slug = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "nota";
 
 export default async function handler(req, res) {
@@ -266,7 +277,7 @@ export default async function handler(req, res) {
         return res.json({ done: false, job: job.id });
       }
       case "button_wait": {
-        const job = await db("job", { id: b.job });
+        const job = await waitJob(b.job, true);
         if (job.status === "done" || job.status === "error") return res.json({ done: true, ok: job.status === "done", reply: job.reply });
         if (job.status === "expired") return res.json({ done: true, ok: false, offline: true });
         return res.json({ done: false });
@@ -306,7 +317,7 @@ export default async function handler(req, res) {
         return res.json(await quiz(String(b.topic || "").slice(0, 120), lang, String(b.level || "").slice(0, 20)));
 
       case "wait": {  // the phone asks how its message to the PC is going
-        const job = await db("job", { id: b.job });
+        const job = await waitJob(b.job, !!b.working);
         if (job.status === "done") return res.json({ done: true, brain: "pc", reply: job.reply });
         if (job.status === "expired" || job.status === "error") {
           const L = lines(lang);

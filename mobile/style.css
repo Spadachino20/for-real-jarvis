@@ -207,15 +207,7 @@ details summary { cursor: pointer; }
     linear-gradient(color-mix(in srgb, var(--cyan) 5%, transparent) 1px, transparent 1px) 0 0 / 28px 28px,
     linear-gradient(90deg, color-mix(in srgb, var(--cyan) 5%, transparent) 1px, transparent 1px) 0 0 / 28px 28px, var(--bg); }
 #boot.out { opacity: 0; }
-.reactor { width: min(58vw, 230px); overflow: visible; }
-.reactor circle { fill: none; stroke: var(--cyan); transform-origin: 100px 100px; }
-.ring { stroke-width: 1.6; filter: drop-shadow(0 0 4px var(--cyan)); stroke-dasharray: 100; stroke-dashoffset: 100; }
-.r1 { animation: draw .9s .1s cubic-bezier(.4, 0, .2, 1) forwards, spin 9s linear infinite; }
-.r2 { stroke-dasharray: 20 5; stroke-dashoffset: 0; opacity: 0; animation: ringIn .6s .45s ease-out forwards, spin 5s linear infinite reverse; }
-.r3 { stroke-width: 3; stroke-dasharray: 8 17; stroke-dashoffset: 0; opacity: 0; animation: ringIn .5s .7s ease-out forwards, spin 3s linear infinite; }
-.ticks { stroke-width: 7; stroke-dasharray: .35 2.15; opacity: 0; animation: fadeIn .4s .3s forwards; }
-.reactor .core { fill: color-mix(in srgb, var(--cyan) 22%, transparent); stroke-width: 2; transform: scale(0);
-  filter: drop-shadow(0 0 10px var(--cyan)) drop-shadow(0 0 22px var(--cyan)); animation: ignite .7s .95s cubic-bezier(.3, 1.6, .5, 1) forwards, pulse 1.4s 1.7s ease-in-out infinite; }
+#boot .holo { animation: ignite .9s .2s cubic-bezier(.3, 1.4, .5, 1) both; }
 .boot-name { font: 700 22px var(--display); color: var(--cyan); letter-spacing: 1.2em; padding-left: 1.2em; opacity: 0;
   text-shadow: 0 0 16px var(--glow); animation: nameIn .8s 1.1s cubic-bezier(.2, .8, .2, 1) forwards; }
 #boot-log { list-style: none; margin: 0; padding: 0; width: min(78vw, 300px); font: 11px/1.9 var(--mono); letter-spacing: .06em; color: var(--soft); text-transform: uppercase; }
@@ -231,12 +223,7 @@ details summary { cursor: pointer; }
 .tr { top: calc(env(safe-area-inset-top) + 16px); right: 16px; border-left: 0; border-bottom: 0; --x: calc(-50vw + 60px); --y: calc(50dvh - 60px); }
 .bl { bottom: calc(env(safe-area-inset-bottom) + 16px); left: 16px; border-right: 0; border-top: 0; --x: calc(50vw - 60px); --y: calc(-50dvh + 60px); }
 .br { bottom: calc(env(safe-area-inset-bottom) + 16px); right: 16px; border-left: 0; border-top: 0; --x: calc(-50vw + 60px); --y: calc(-50dvh + 60px); }
-@keyframes draw { to { stroke-dashoffset: 0; } }
-@keyframes spin { to { transform: rotate(360deg); } }
-@keyframes ringIn { from { opacity: 0; scale: .6; } to { opacity: 1; scale: 1; } }
-@keyframes fadeIn { to { opacity: .55; } }
-@keyframes ignite { to { transform: scale(1); } }
-@keyframes pulse { 50% { opacity: .6; } }
+@keyframes ignite { from { opacity: 0; transform: scale(.2); filter: brightness(3); } 60% { opacity: 1; } to { opacity: 1; transform: none; filter: none; } }
 @keyframes nameIn { 0% { opacity: 0; } 30% { opacity: 1; } 40% { opacity: .3; } 55% { opacity: 1; } 100% { opacity: 1; letter-spacing: .42em; padding-left: .42em; } }
 @keyframes type { from { opacity: 1; } to { opacity: 1; clip-path: inset(0 0 0 0); } }
 @keyframes scan { 0% { opacity: 1; top: 0; } 85% { opacity: 1; } 100% { opacity: 0; top: 100%; } }

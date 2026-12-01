@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import settings
 
-POLL_SEC = 2.0
+POLL_SEC = 0.6  # how soon your phone's message is picked up (a tiny request each time)
 NOTES_EVERY_SEC = 600
 INFO_EVERY_SEC = 15  # how often the phone's PC tab gets fresh numbers
 TAGS = {"typed": "[PHONE: typed on the user's phone, away from the PC - keep it short, markdown is fine] ",

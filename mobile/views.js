@@ -81,8 +81,7 @@ async function button(name, value = "", el = null) {
     let r = await api("button", { name, value });
     const until = Date.now() + 40000;
     while (!r.done && Date.now() < until) {
-      await sleep(900);
-      r = { ...(await api("button_wait", { job: r.job })), job: r.job };
+      r = { ...(await api("button_wait", { job: r.job })), job: r.job };  // the server waits for the PC
     }
     if (r.offline || !r.done) { toast(T.needPc); return null; }
     if (!r.ok) { toast(`${T.failed}: ${r.reply || ""}`); return null; }

@@ -18,7 +18,7 @@
     if (document.hidden) return setTimeout(frame, 500);
     requestAnimationFrame(frame);
     if (now - last < 33) return;  // 30 fps
-    const c = [...document.querySelectorAll("canvas.holo")].find((x) => x.offsetParent);
+    const c = [...document.querySelectorAll("canvas.holo")].findLast((x) => x.offsetParent);  // the boot screen sits on top of the chat
     if (!c) return;  // nothing on screen: no drawing, no battery
     last = now;
     const g = c.getContext("2d"), W = c.width, C = W / 2, thick = Math.min(3, Math.max(1, 200 / c.clientWidth));  // small on screen: thicker lines

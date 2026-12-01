@@ -86,10 +86,10 @@ function boot(status) {
   $("boot-name").textContent = $("name").textContent;
   $("boot-log").innerHTML = [T.bootCore, `${T.bootLink} · ${status?.pc_online ? T.bootOk : T.bootCloud}`, T.bootMemory, T.bootOnline]
     .map((l, i) => `<li style="--d:${0.5 + i * 0.3}s">${l}</li>`).join("");  // only our own texts
-  b.hidden = false; b.classList.remove("out");
+  b.hidden = false; b.classList.remove("out"); orb("thinking");  // the hologram powers up, then settles
   const done = () => {
     clearTimeout(timer);
-    b.classList.add("out"); $("app").classList.add("boot");
+    b.classList.add("out"); $("app").classList.add("boot"); orb("");
     setTimeout(() => { b.hidden = true; }, 450);
     setTimeout(() => $("app").classList.remove("boot"), 1500);
   };
@@ -204,8 +204,8 @@ async function send(text, voice = false) {
       wait.textContent = T.pcWaiting;
       const until = Date.now() + 11 * 60e3;
       while (!r.done && Date.now() < until) {
-        await sleep(1500);
-        try { r = { ...(await api("wait", { job: r.job, conversation: state.conv, voice })), job: r.job }; } catch (e) { if (e.message === "401") throw e; }
+        try { r = { ...(await api("wait", { job: r.job, conversation: state.conv, voice, working: !!r.working })), job: r.job }; }
+        catch (e) { if (e.message === "401") throw e; await sleep(1500); }  // the server waits for the PC; only a failed ask waits here
         if (r.working) wait.textContent = T.pcWorking;
       }
     }

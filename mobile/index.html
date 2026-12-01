@@ -137,13 +137,7 @@
   <!-- the HUD powering up (app.js boot) -->
   <div id="boot" hidden aria-hidden="true">
     <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i><i class="scan"></i>
-    <svg class="reactor" viewBox="0 0 200 200">
-      <circle class="ring r1" cx="100" cy="100" r="92" pathLength="100"/>
-      <circle class="ticks" cx="100" cy="100" r="84" pathLength="100"/>
-      <circle class="ring r2" cx="100" cy="100" r="74" pathLength="100"/>
-      <circle class="ring r3" cx="100" cy="100" r="56" pathLength="100"/>
-      <circle class="core" cx="100" cy="100" r="30"/>
-    </svg>
+    <canvas class="holo" width="520" height="520" aria-hidden="true"></canvas><!-- the same hologram as the chat -->
     <div id="boot-name" class="boot-name">JARVIS</div>
     <ol id="boot-log"></ol>
   </div>
