@@ -1,6 +1,7 @@
 // JARVIS on your phone: the app's only server endpoint (a Vercel function).
 // PC on  -> the message waits in the meeting point (Supabase) and your PC's bridge (jarvis/phone.py) hands it to your real agent.
-// PC off -> a pocket brain (Gemini) answers, with your notes (your second brain) as its memory, and says it's the cloud.
+// PC off -> a pocket brain answers (Groq's free models one after another, then Gemini), with your notes (your second brain)
+//           as its memory, and says it's the cloud.
 import { timingSafeEqual } from "node:crypto";
 
 const env = (k, d = "") => process.env[k] || d;
@@ -22,15 +23,15 @@ function passwordOk(given) {
 
 const LINES = {
   es: {
-    noKey: "Mi cerebro de bolsillo no tiene clave de Gemini todavía, señor. Falta la variable GEMINI_API_KEY en Vercel.",
-    quota: "Me quedé sin cupo gratis de Gemini por ahora, señor. Vuelve solo en un rato (o mañana).",
+    noKey: "Mi cerebro de bolsillo no tiene clave todavía, señor. Falta GROQ_API_KEY o GEMINI_API_KEY en Vercel.",
+    quota: "Se me acabó el cupo gratis de todos mis cerebros en la nube por ahora, señor. Vuelve solo en un rato (o mañana).",
     failed: "No pude pensar en la nube ahora mismo, señor. Intentá de nuevo en un momento.",
     pcLate: "Tu PC no respondió a tiempo; te contesto desde la nube.",
     pcDown: "El agente de tu PC no está respondiendo; te contesto desde la nube.",
   },
   en: {
-    noKey: "My pocket brain has no Gemini key yet, sir. GEMINI_API_KEY is missing in Vercel.",
-    quota: "I'm out of free Gemini quota for now, sir. It comes back on its own in a while (or tomorrow).",
+    noKey: "My pocket brain has no key yet, sir. GROQ_API_KEY or GEMINI_API_KEY is missing in Vercel.",
+    quota: "All my cloud brains are out of free quota for now, sir. It comes back on its own in a while (or tomorrow).",
     failed: "I couldn't think in the cloud just now, sir. Try again in a moment.",
     pcLate: "Your PC didn't answer in time; answering from the cloud.",
     pcDown: "Your PC's agent isn't answering; answering from the cloud.",
@@ -38,12 +39,37 @@ const LINES = {
 };
 const lines = (lang) => LINES[lang] || LINES.es;
 
-let notesCache = { at: 0, text: "" };
-async function notes() {
-  if (Date.now() - notesCache.at < 5 * 60e3) return notesCache.text;
-  const list = await db("notes");
-  notesCache = { at: Date.now(), text: list.map((n) => `=== ${n.path} ===\n${n.content.trim()}`).join("\n\n") };
-  return notesCache.text;
+let notesCache = { at: 0, list: [] };
+const noteText = (n) => `=== ${n.path} ===\n${n.content.trim()}`;
+async function noteList() {
+  if (Date.now() - notesCache.at < 5 * 60e3) return notesCache.list;
+  notesCache = { at: Date.now(), list: await db("notes") };
+  return notesCache.list;
+}
+const notes = async () => (await noteList()).map(noteText).join("\n\n");
+
+const norm = (t) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+// Groq's free tier takes ~8K tokens a minute, so it gets the notes that matter for this question, not all of them.
+// ponytail: word counting, not embeddings; good enough for a few dozen notes.
+export function pickNotes(list, query, max) {
+  const full = list.map(noteText).join("\n\n");
+  if (full.length <= max) return full;
+  const words = [...new Set(norm(query).split(/[^a-z0-9]+/).filter((w) => w.length > 2))];  // 3 letters: SAT, f1...
+  const score = (n) => {
+    const t = norm(n.path + " " + n.content);
+    return words.reduce((s, w) => s + t.split(w).length - 1, 0) + (/indice|index|readme|soul|perfil|user/i.test(n.path) ? 3 : 0);
+  };
+  const out = [];
+  let size = 0;
+  for (const n of [...list].sort((a, b) => score(b) - score(a))) {
+    const room = max - size;
+    if (room < 200) break;
+    const t = noteText(n).slice(0, room);
+    out.push(t);
+    size += t.length + 2;
+  }
+  return out.join("\n\n") + "\n\n(Only the notes most related to this are shown; there are more.)";
 }
 
 function systemPrompt(name, lang, voice, notesText) {
@@ -86,16 +112,81 @@ async function gemini(system, history, useSearch = true, model = env("GEMINI_MOD
   return (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
 }
 
+const GROQ_MODELS = () => env("GROQ_MODELS", "openai/gpt-oss-120b,qwen/qwen3.8-27b,llama-3.3-70b-versatile,openai/gpt-oss-20b,llama-3.1-8b-instant")
+  .split(",").map((s) => s.trim()).filter(Boolean);
+const GROQ_NOTES_CHARS = 12000, GROQ_HISTORY_CHARS = 5000;  // ~5K tokens in, so a whole request fits the free 6-8K a minute
+const hasBrain = () => !!(env("GROQ_API_KEY") || env("GEMINI_API_KEY"));
+
+async function groq(model, system, history, json) {
+  const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST", headers: { Authorization: `Bearer ${env("GROQ_API_KEY")}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model, temperature: json ? 0.9 : 0.7, max_tokens: json ? 2048 : 1024,
+      messages: [{ role: "system", content: system }, ...history.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }))],
+      ...(json ? { response_format: { type: "json_object" } } : {}),
+      ...(model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" } : {}),
+    }),
+  });
+  if (!r.ok) {
+    const e = new Error(`groq ${model} ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    e.quota = r.status === 429 || r.status === 413;
+    throw e;
+  }
+  const data = await r.json();
+  return (data.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+}
+
+function lastChars(history, max) {
+  const out = [];
+  let size = 0;
+  for (const m of [...history].reverse()) {
+    if (out.length && size + m.content.length > max) break;
+    out.unshift(m.content.length > max ? { ...m, content: m.content.slice(-max) } : m);
+    size += m.content.length;
+  }
+  while (out.length > 1 && out[0].role !== "user") out.shift();
+  return out;
+}
+
+// Each Groq model has its own free quota, so when one runs out the next answers; Gemini (with Google search) is the last one.
+async function think(makeSystem, history, { json = false, query = "" } = {}) {
+  let quota = false;
+  if (env("GROQ_API_KEY")) {
+    const system = makeSystem(pickNotes(await noteList(), query, GROQ_NOTES_CHARS)), short = lastChars(history, GROQ_HISTORY_CHARS);
+    for (const model of GROQ_MODELS()) {
+      try {
+        const text = await groq(model, system, short, json);
+        if (text) return text;
+      } catch (e) {
+        console.error("cloud brain:", e.message);
+        quota ||= e.quota;
+      }
+    }
+  }
+  if (env("GEMINI_API_KEY")) {
+    try {
+      return await gemini(makeSystem(await notes()), history, !json, undefined, json);
+    } catch (e) {
+      if (!e.quota) throw e;
+      quota = true;
+    }
+  }
+  const e = new Error(quota ? "quota" : "no brain answered");
+  e.quota = quota;
+  throw e;
+}
+
 async function cloudAnswer(conversation, voice, lang, note = "") {
   const L = lines(lang);
   let reply;
-  if (!env("GEMINI_API_KEY")) {
+  if (!hasBrain()) {
     reply = L.noKey;
   } else {
     try {
       const history = (await db("messages", { conversation, limit: 24 })).filter((m) => m.content);
       while (history.length && history[0].role !== "user") history.shift();
-      reply = await gemini(systemPrompt(env("JARVIS_NAME", "JARVIS"), lang, voice, await notes()), history) || L.failed;
+      const query = history.filter((m) => m.role === "user").slice(-3).map((m) => m.content).join(" ");
+      reply = await think((n) => systemPrompt(env("JARVIS_NAME", "JARVIS"), lang, voice, n), history, { query }) || L.failed;
     } catch (e) {
       console.error("cloud brain:", e.message);
       reply = e.quota ? L.quota : L.failed;
@@ -106,26 +197,27 @@ async function cloudAnswer(conversation, voice, lang, note = "") {
 }
 
 // ---------- study: practice questions out of what the notes say you're studying ----------
-const QUIZ_LANG = (lang) => (lang === "en" ? "English" : "Spanish (the question itself may stay in English if the exam is in English, e.g. the SAT)");
+const STUDY_WORDS = "estudio estudiar examen materia repasar study exam subject review SAT";
+const QUIZ_LANG =(lang) => (lang === "en" ? "English" : "Spanish (the question itself may stay in English if the exam is in English, e.g. the SAT)");
 
 async function quizTopics(lang) {
-  const text = await gemini(
+  const text = await think((n) =>
     "You read a student's personal notes and list what they are studying or preparing (exams, subjects, topics to review). " +
       'Reply JSON: {"topics": ["...", ...]} with 4 to 14 short, specific topics (e.g. "SAT Math: circles", "SAT R&W: evidence"), most important first. ' +
-      `If the notes mention nothing to study, return a few general useful ones. Topic names in ${QUIZ_LANG(lang)}.\n\n# Notes\n\n` + (await notes()),
-    [{ role: "user", content: "List the topics." }], false, undefined, true);
+      `If the notes mention nothing to study, return a few general useful ones. Topic names in ${QUIZ_LANG(lang)}.\n\n# Notes\n\n` + n,
+    [{ role: "user", content: "List the topics." }], { json: true, query: STUDY_WORDS });
   return JSON.parse(text).topics || [];
 }
 
 async function quiz(topic, lang, level) {
-  const text = await gemini(
+  const text = await think((n) =>
     "You are a tutor making ONE practice question for this student, at the level of the real exam they're preparing (see their notes). " +
       "Never repeat the exact examples from the notes; make a new one. Multiple choice, 4 options, exactly one correct. " +
       "The hint guides without giving the answer away (the student prefers a hint first). The explanation is short and step by step. " +
       'Reply JSON: {"topic": "...", "question": "...", "options": ["A...", "B...", "C...", "D..."], "answer": 0, "hint": "...", "explanation": "..."} ' +
-      `(answer = index 0-3). Use plain text math like x^2, sqrt(3), (x-2)/(x+1); no LaTeX. Language: ${QUIZ_LANG(lang)}.\n\n# Notes\n\n` + (await notes()),
+      `(answer = index 0-3). Use plain text math like x^2, sqrt(3), (x-2)/(x+1); no LaTeX. Language: ${QUIZ_LANG(lang)}.\n\n# Notes\n\n` + n,
     [{ role: "user", content: `Topic: ${topic || "pick one they need to review"}. Difficulty: ${level || "medium"}. Seed ${Math.random().toString(36).slice(2, 8)}.` }],
-    false, undefined, true);
+    { json: true, query: `${topic} ${STUDY_WORDS}` });
   const q = JSON.parse(text);
   if (!Array.isArray(q.options) || q.options.length !== 4 || !(q.answer >= 0 && q.answer < 4)) throw new Error("bad quiz");
   return q;
@@ -207,10 +299,10 @@ export default async function handler(req, res) {
 
       // ---------- study ----------
       case "quiz_topics":
-        if (!env("GEMINI_API_KEY")) return res.json({ error: lines(lang).noKey });
+        if (!hasBrain()) return res.json({ error: lines(lang).noKey });
         return res.json({ topics: await quizTopics(lang) });
       case "quiz":
-        if (!env("GEMINI_API_KEY")) return res.json({ error: lines(lang).noKey });
+        if (!hasBrain()) return res.json({ error: lines(lang).noKey });
         return res.json(await quiz(String(b.topic || "").slice(0, 120), lang, String(b.level || "").slice(0, 20)));
 
       case "wait": {  // the phone asks how its message to the PC is going
