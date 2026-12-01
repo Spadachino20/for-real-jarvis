@@ -145,6 +145,9 @@ begin
              where conversation_id = j.conversation_id
                and id > coalesce((select max(id) from messages where conversation_id = j.conversation_id and brain = 'pc'), 0)
              order by id desc limit 13) x), '[]'::jsonb),
+        -- the last of it anyway: one `claude` (light house) carries all your phone conversations
+        'recent', coalesce((select jsonb_agg(jsonb_build_object('role', role, 'content', left(content, 1500), 'brain', brain) order by id) from (
+            select id, role, content, brain from messages where conversation_id = j.conversation_id order by id desc limit 11) y), '[]'::jsonb),
         'pc_before', exists (select 1 from messages where conversation_id = j.conversation_id and brain = 'pc')));
 
     elsif action = 'done' then

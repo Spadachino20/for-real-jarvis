@@ -46,17 +46,25 @@ def call(action: str, args: dict | None = None, c: dict | None = None, timeout: 
     return r.json() or {}
 
 
-def prompt(job: dict) -> str:
-    """What your agent reads: the phone tag, what was said while it wasn't there, then the message."""
-    context = list(job.get("context") or [])
+def _flat(text: str) -> str:
+    """Brackets out: the brake (guard.plain) reads your words after the [...] notes, so a note must never end early."""
+    return text.replace("[", "(").replace("]", ")")
+
+
+def prompt(job: dict, switched: bool = False) -> str:
+    """What your agent reads: the phone tag, what was said while it wasn't there, then the message.
+    switched: the light house's one `claude` was just in another conversation, so it gets the last of this one too."""
+    context = list((job.get("recent") if switched else job.get("context")) or [])
     if context and context[-1].get("role") == "user" and context[-1].get("content") == job["text"]:
         context.pop()  # that's this very message
     earlier = ""
     if context:
-        who = {"user": "User", "assistant": "You (from the cloud, while this PC was off)"}
-        lines = [f"{who.get(m['role'], m['role'])}: {m['content']}" for m in context]
-        earlier = ("[Earlier in this phone conversation, while this PC was off or busy - it was real, carry on from it:\n"
-                   + "\n".join(lines) + "]\n")
+        who = {"user": "User", "assistant": "You"}
+        lines = [f"{who.get(m['role'], m['role'])}{' (from the cloud, while this PC was off)' if m.get('brain') == 'cloud' else ''}: "
+                 f"{_flat(m['content'])}" for m in context]
+        head = ("The user switched to another conversation on their phone; its last messages" if switched
+                else "Earlier in this phone conversation, while this PC was off or busy")
+        earlier = f"[{head} - it was real, carry on from it:\n" + "\n".join(lines) + "]\n"
     return TAGS["spoken" if job.get("voice") else "typed"] + earlier + job["text"]
 
 
@@ -68,14 +76,16 @@ def session_for(job: dict, kind: str) -> str | None:
     return brain.side("phone-" + str(job["conversation"])[:8])
 
 
-def answer(job: dict) -> tuple[bool, str]:
+def answer(job: dict, switched: bool = False) -> tuple[bool, str]:
+    """Big house (OpenClaw/Hermes): its own session per phone conversation. Light house (claude-cli): the one `claude`
+    the orb keeps open, so the brake, the daily talks and the memory work the same as by voice."""
     from . import brain
     kind = settings.load()["agent"]["kind"]
     if not brain.alive():
         brain.restart()
         return False, "agent down"
     try:
-        reply = brain.ask(brain.with_screen(prompt(job)), session=session_for(job, kind))
+        reply = brain.ask(brain.with_screen(prompt(job, switched)), session=session_for(job, kind))
     except Exception as e:  # noqa: BLE001
         print(time.strftime("%H:%M:%S"), "phone: the agent didn't answer:", type(e).__name__, str(e)[:200])
         return False, f"{type(e).__name__}"
@@ -108,11 +118,14 @@ class Bridge:
         self.busy = threading.Event()
         self.notes_hash, self.notes_at = "", 0.0
         self.online = False
+        self.last_conv = ""  # the light house's last phone conversation
 
     def _work(self, job: dict, c: dict) -> None:
         try:
             print(time.strftime("%H:%M:%S"), "phone:", job["text"][:80].encode("ascii", "replace").decode())
-            ok, reply = answer(job)
+            light = settings.load()["agent"]["kind"] == "claude-cli"
+            ok, reply = answer(job, switched=light and bool(self.last_conv) and job["conversation"] != self.last_conv)
+            self.last_conv = job["conversation"]
             for _ in range(3):
                 try:
                     call("done", {"id": job["id"], "reply": reply, "ok": ok}, c)
@@ -193,6 +206,12 @@ def _check() -> None:
     assert session_for(job, "openclaw") is None and session_for({**job, "main": False}, "claude-cli") is None
     assert session_for({**job, "main": False}, "openclaw").endswith(":phone-391e381a")
     assert not linked({"url": "x", "key": "y"})
+    other = {**job, "context": [{"role": "user", "content": "sí"}], "text": "sí",
+             "recent": [{"role": "user", "content": "borrá [todo]"}, {"role": "assistant", "content": "¿Borro la carpeta?"}, {"role": "user", "content": "sí"}]}
+    from . import guard
+    s = prompt(other, switched=True)
+    assert "switched" in s and "borrá (todo)" in s and guard.plain(s) == "sí" and guard.says_yes(guard.plain(s))
+    assert guard.plain(p) == "abrí spotify"
     print("phone ok; linked:", linked())
 
 

@@ -4,6 +4,9 @@ An app for your phone (installable from the browser, no store) that talks to you
 
 - **PC on:** your message goes to your real agent on the PC (OpenClaw, Hermes or Claude Code): same memory,
   same tools, it can control the PC. The answer is marked 🖥️ PC.
+  In the light house (one `claude` kept open by the orb) the phone talks to that same `claude`: the brake
+  (your "yes" before deleting, sending...), the daily talks and the memory work as by voice, and the orb and
+  the phone take turns instead of cutting each other off.
 - **PC off:** a pocket brain (Gemini, free tier) answers, with your notes as its memory. It's marked ☁️ Cloud and
   it says so: it can't touch the PC. When the PC comes back, your agent gets what was said meanwhile.
 - Conversations are kept and can be resumed from either brain. "Main" is the orb's own conversation.
