@@ -139,7 +139,7 @@ async function openConversation(id) {
   const msgs = await api("messages", { conversation: id });
   const chat = $("chat");
   chat.innerHTML = "";
-  if (!msgs.length) chat.innerHTML = `<div class="empty">${T.empty}</div>`;
+  if (!msgs.length) chat.innerHTML = `<div class="empty"><canvas class="holo" width="520" height="520" aria-hidden="true"></canvas>${T.empty}</div>`;
   msgs.forEach((m) => addMessage(m.role, m.content, m.brain));
   chat.scrollTop = chat.scrollHeight;
   document.querySelectorAll("#conversations li").forEach((li, i) => li.classList.toggle("active", state.convs[i]?.id === id));
@@ -159,7 +159,7 @@ function addMessage(role, text, brain = "", cls = "") {
   if (role === "assistant" && brain) {
     const tag = document.createElement("span");
     tag.className = "tag " + brain;
-    tag.textContent = brain === "pc" ? "🖥️ " + T.tagPc : "☁️ " + T.tagCloud;
+    tag.textContent = "◆ " + (brain === "pc" ? T.tagPc : T.tagCloud);
     div.appendChild(tag);
   }
   $("chat").appendChild(div);

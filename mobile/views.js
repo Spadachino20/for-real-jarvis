@@ -20,7 +20,7 @@ Object.assign(T, {
     back: "← Notas", noNotes: "Sin notas todavía.", updated: "Actualizada",
     practice: "Práctica", newQuestion: "Nueva pregunta", easy: "Fácil", medium: "Media", hard: "Difícil",
     refreshTopics: "Actualizar temas desde mis notas", loadingTopics: "Leyendo tus notas…", anyTopic: "Lo que más necesito",
-    thinkingQ: "Armando la pregunta…", hint: "💡 Pista", correct: "¡Correcto!", wrongAns: "No. La correcta es la", explain: "Explicación",
+    thinkingQ: "Armando la pregunta…", hint: "Pista", correct: "¡Correcto!", wrongAns: "No. La correcta es la", explain: "Explicación",
     askJarvis: "Preguntale a JARVIS", next: "Otra", score: "aciertos",
     explainThis: "Explicame paso a paso esta pregunta de práctica y por qué la respuesta es esa:",
   },
@@ -42,7 +42,7 @@ Object.assign(T, {
     back: "← Notes", noNotes: "No notes yet.", updated: "Updated",
     practice: "Practice", newQuestion: "New question", easy: "Easy", medium: "Medium", hard: "Hard",
     refreshTopics: "Refresh topics from my notes", loadingTopics: "Reading your notes…", anyTopic: "What I need most",
-    thinkingQ: "Making the question…", hint: "💡 Hint", correct: "Correct!", wrongAns: "No. The right one is", explain: "Explanation",
+    thinkingQ: "Making the question…", hint: "Hint", correct: "Correct!", wrongAns: "No. The right one is", explain: "Explanation",
     askJarvis: "Ask JARVIS", next: "Another", score: "right",
     explainThis: "Explain this practice question step by step, and why that's the answer:",
   },
@@ -97,6 +97,9 @@ document.querySelectorAll("[data-button]").forEach((b) => (b.onclick = async () 
 }));
 
 // ---------- the PC tab ----------
+const ico = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;  // the panel's line icons
+const ICON = { prev: '<path d="M7 5v14M19 5 9 12l10 7z"/>', next: '<path d="M17 5v14M5 5l10 7-10 7z"/>', play: '<path d="M7 4l13 8-13 8z"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>', bolt: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>', back: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>' };
 const bar = (pct) => `<div class="bar"><i style="width:${Math.min(100, Math.max(0, pct || 0))}%" class="${pct > 85 ? "hot" : ""}"></i></div>`;
 window.onStatus = (s) => { view.status = s; if (view.tab === "pc") drawPc(); };
 async function refreshPc() { try { setStatus(await api("status")); } catch {} }
@@ -105,25 +108,25 @@ setInterval(() => { if (view.tab === "pc" && !document.hidden && !$("app").hidde
 function drawPc() {
   const s = view.status || {}, info = s.pc || {}, online = !!s.pc_online;
   const seen = s.pc_seen ? new Date(s.pc_seen).toLocaleString(LANG === "en" ? "en-GB" : "es-BO", { dateStyle: "short", timeStyle: "short" }) : T.never;
-  $("pc-head").innerHTML = `<div class="row between"><b>${online ? "🟢 " + T.pcOn : "⚫ " + T.pcOff}</b>` +
+  $("pc-head").innerHTML = `<div class="row between"><span class="pchead"><i class="dot${online ? " ok" : ""}"></i>${online ? T.pcOn : T.pcOff}</span>` +
     `<span class="dim small">${esc(info.host || "")}${info.house ? " · " + (info.house === "light" ? T.houseLight : T.houseBig) : ""}</span></div>` +
     (online ? "" : `<p class="dim small">${T.lastSeen}: ${esc(seen)}</p>`);
   document.querySelectorAll("#view-pc .card:not(#pc-head)").forEach((c) => c.classList.toggle("off", !online));
 
   const m = info.music;
   $("pc-music").hidden = !m;
-  if (m) $("pc-music").innerHTML = `<div class="row between"><div class="min"><b>${esc(m.title || T.nothingPlaying)}</b><br><span class="dim small">${esc(m.artist || m.app || "")}</span></div>` +
-    `<div class="row"><button class="icon" data-m="previous">⏮</button><button class="icon" data-m="${m.state === "playing" ? "pause" : "play"}">${m.state === "playing" ? "⏸" : "▶️"}</button><button class="icon" data-m="next">⏭</button></div></div>`;
+  if (m) $("pc-music").innerHTML = `<div class="row between"><div class="min"><b class="track-title">${esc(m.title || T.nothingPlaying)}</b><br><span class="dim small">${esc(m.artist || m.app || "")}</span></div>` +
+    `<div class="row"><button class="icon" data-m="previous">${ico(ICON.prev)}</button><button class="icon" data-m="${m.state === "playing" ? "pause" : "play"}">${ico(m.state === "playing" ? ICON.pause : ICON.play)}</button><button class="icon" data-m="next">${ico(ICON.next)}</button></div></div>`;
   $("pc-music").querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => button("music", b.dataset.m, b)));
 
   const modes = info.modes || [], mode = info.mode || {};
-  $("pc-modes").innerHTML = modes.length ? modes.map((x) => `<button class="tile" data-mode="${esc(x.id)}">⚡<span>${esc(x.title)}</span></button>`).join("") +
-      (mode.active ? `<button class="tile warn" data-exit="${esc(mode.active)}">↩<span>${T.leave} ${esc(modes.find((x) => x.id === mode.active)?.title || mode.active)}</span></button>` : "")
+  $("pc-modes").innerHTML = modes.length ? modes.map((x) => `<button class="tile" data-mode="${esc(x.id)}">${ico(ICON.bolt)}<span>${esc(x.title)}</span></button>`).join("") +
+      (mode.active ? `<button class="tile warn" data-exit="${esc(mode.active)}">${ico(ICON.back)}<span>${T.leave} ${esc(modes.find((x) => x.id === mode.active)?.title || mode.active)}</span></button>` : "")
     : `<p class="dim small">${T.noModes}</p>`;
   $("pc-modes").querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => {
     const x = modes.find((y) => y.id === b.dataset.mode);
     if (x?.confirm && !confirm(x.confirm)) return;
-    button("mode", b.dataset.mode, b).then((r) => r !== null && toast(`⚡ ${x?.title || b.dataset.mode}`));
+    button("mode", b.dataset.mode, b).then((r) => r !== null && toast(`▸ ${x?.title || b.dataset.mode}`));
   }));
   $("pc-modes").querySelectorAll("[data-exit]").forEach((b) => (b.onclick = () => button("mode_exit", b.dataset.exit, b).then((r) => r !== null && toast("↩"))));
   $("pc-mode").textContent = mode.name ? `${mode.state === "running" ? T.modeRunning : T.modeDone}: ${mode.name} ${mode.time || ""} ${mode.state === "running" ? "" : (mode.result || "").slice(0, 160)}` : "";
@@ -158,7 +161,7 @@ async function loadReminders() {
     ].sort((a, b) => a.at.localeCompare(b.at));
     $("rem-list").innerHTML = items.length ? items.map((r) =>
       `<li><div class="min"><b>${esc(r.text)}</b><br><span class="dim small">${esc(fmtWhen(r.at))}${r.repeat ? " · " + esc(REPEAT()[r.repeat] || r.repeat) : ""}` +
-      `${r.inbox ? " · ⏳ " + T.waitingPc : ""}</span></div>` +
+      `${r.inbox ? " · ◆ " + T.waitingPc : ""}</span></div>` +
       `<button class="del" ${r.inbox ? `data-inbox="${r.inbox}"` : `data-rem="${r.id}"`}>✕</button></li>`).join("")
       : `<li class="dim">${T.noReminders}</li>`;
     $("rem-list").querySelectorAll("[data-inbox]").forEach((b) => (b.onclick = async () => { await api("inbox_cancel", { id: Number(b.dataset.inbox) }); loadReminders(); }));
@@ -205,7 +208,7 @@ function drawNotes() {
   const groups = {};
   found.forEach((n) => (groups[n.path.includes("/") ? n.path.split("/")[0] : "·"] ||= []).push(n));
   $("notes-list").innerHTML = !found.length ? `<p class="dim">${T.noNotes}</p>` : Object.entries(groups).map(([g, ns]) =>
-    `<div class="card"><h3>${esc(g === "·" ? "📄" : "📁 " + g)}</h3><ul class="list">${ns.map((n) => {
+    `<div class="card">${g === "·" ? "" : `<h3>${esc(g)}</h3>`}<ul class="list">${ns.map((n) => {
       const title = (n.content.match(/^#\s+(.+)/m) || [])[1] || n.path.split("/").pop().replace(/\.md$/, "");
       const at = q ? n.content.toLowerCase().indexOf(q) : -1;
       const snip = at >= 0 ? "…" + n.content.slice(Math.max(0, at - 40), at + 80).replace(/\s+/g, " ") + "…" : "";
