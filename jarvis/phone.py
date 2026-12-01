@@ -310,7 +310,7 @@ def _check() -> None:
     assert p.count("abrí spotify") == 1
     assert prompt({"text": "hola", "voice": True, "context": [{"role": "user", "content": "hola"}]}) == TAGS["spoken"] + "hola"
     assert session_for(job, "openclaw") is None and session_for({**job, "main": False}, "claude-cli") is None
-    assert session_for({**job, "main": False}, "openclaw").endswith(":phone-391e381a")
+    assert session_for({**job, "main": False}, "openclaw").endswith("phone-391e381a")  # brain.side's prefix depends on your agent
     assert not linked({"url": "x", "key": "y"})
     other = {**job, "context": [{"role": "user", "content": "sí"}], "text": "sí",
              "recent": [{"role": "user", "content": "borrá [todo]"}, {"role": "assistant", "content": "¿Borro la carpeta?"}, {"role": "user", "content": "sí"}]}
