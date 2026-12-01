@@ -66,7 +66,8 @@ def prompt(job: dict, switched: bool = False) -> str:
         head = ("The user switched to another conversation on their phone; its last messages" if switched
                 else "Earlier in this phone conversation, while this PC was off or busy")
         earlier = f"[{head} - it was real, carry on from it:\n" + "\n".join(lines) + "]\n"
-    return TAGS["spoken" if job.get("voice") else "typed"] + earlier + job["text"]
+    rules = (job.get("args") or {}).get("rules")  # Siri on the iPhone: what it can do there (mobile/api/jarvis.js phoneRules)
+    return TAGS["spoken" if job.get("voice") else "typed"] + (f"[{_flat(rules)}]\n" if rules else "") + earlier + job["text"]
 
 
 def session_for(job: dict, kind: str) -> str | None:
@@ -318,6 +319,8 @@ def _check() -> None:
     s = prompt(other, switched=True)
     assert "switched" in s and "borrá (todo)" in s and guard.plain(s) == "sí" and guard.says_yes(guard.plain(s))
     assert guard.plain(p) == "abrí spotify"
+    siri = prompt({**job, "args": {"rules": "PHONE ACTIONS: end with <<PHONE {json}>>"}})
+    assert "<<PHONE {json}>>" in siri and guard.plain(siri) == "abrí spotify"  # Siri's rules never hide your words from the brake
     print("phone ok; linked:", linked())
 
 

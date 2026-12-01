@@ -28,6 +28,7 @@ const LINES = {
     failed: "No pude pensar en la nube ahora mismo, señor. Intentá de nuevo en un momento.",
     pcLate: "Tu PC no respondió a tiempo; te contesto desde la nube.",
     pcDown: "El agente de tu PC no está respondiendo; te contesto desde la nube.",
+    siriLate: "Tu PC sigue en eso, señor. La respuesta te queda en la app.",
   },
   en: {
     noKey: "My pocket brain has no key yet, sir. GROQ_API_KEY or GEMINI_API_KEY is missing in Vercel.",
@@ -35,6 +36,7 @@ const LINES = {
     failed: "I couldn't think in the cloud just now, sir. Try again in a moment.",
     pcLate: "Your PC didn't answer in time; answering from the cloud.",
     pcDown: "Your PC's agent isn't answering; answering from the cloud.",
+    siriLate: "Your PC is still on it, sir. The answer will be in the app.",
   },
 };
 const lines = (lang) => LINES[lang] || LINES.es;
@@ -176,7 +178,45 @@ async function think(makeSystem, history, { json = false, query = "" } = {}) {
   throw e;
 }
 
-async function cloudAnswer(conversation, voice, lang, note = "") {
+// ---------- Siri: "Hey Siri, JARVIS" (the JARVIS shortcut, mobile/SIRI.md) does things on the iPhone ----------
+// Either brain ends its answer with one <<PHONE {...}>> line; the shortcut reads the fields and does it.
+const nowHere = () => new Date().toLocaleString("sv-SE", { timeZone: env("TIME_ZONE", "UTC") }).slice(0, 16);  // "2026-12-01 19:40"
+export const phoneRules = () =>
+  "PHONE ACTIONS: this message came through Siri on the user's iPhone, which can do these by itself: set an alarm, add a calendar event, " +
+  "add a reminder, write a note, open an app. When the user asks for one of those, do NOT do it on the PC: confirm in one short sentence " +
+  "and end your answer with exactly one line <<PHONE {json}>>, the json being one of " +
+  '{"action":"alarm","time":"YYYY-MM-DD HH:MM","label":"..."} / {"action":"event","title":"...","start":"YYYY-MM-DD HH:MM","end":"YYYY-MM-DD HH:MM"} / ' +
+  '{"action":"reminder","title":"...","due":"YYYY-MM-DD HH:MM"} / {"action":"note","title":"...","text":"..."} / {"action":"open","app":"spotify"}. ' +
+  `Times are the user's local time; now it is ${nowHere()}. Anything else: answer normally, no PHONE line.`;
+
+const APPS = { spotify: "spotify://", whatsapp: "whatsapp://", instagram: "instagram://", youtube: "youtube://", tiktok: "snssdk1233://",
+  telegram: "tg://", netflix: "nflx://", maps: "maps://", mapas: "maps://", music: "music://", musica: "music://", "apple music": "music://",
+  calendar: "calshow://", calendario: "calshow://", notes: "mobilenotes://", notas: "mobilenotes://", reminders: "x-apple-reminderkit://",
+  recordatorios: "x-apple-reminderkit://", settings: "App-prefs:", ajustes: "App-prefs:", photos: "photos-redirect://", fotos: "photos-redirect://",
+  mail: "message://", correo: "message://", jarvis: "https://jarvis-cel.vercel.app" };
+const plusHour = (t) => { const d = new Date(t.replace(" ", "T") + ":00Z"); return isNaN(d) ? t : new Date(+d + 3600e3).toISOString().slice(0, 16).replace("T", " "); };
+
+// "Done, sir. <<PHONE {...}>>" -> what Siri says, and the action as flat fields the shortcut can read (always all of them).
+export function splitAction(reply) {
+  const m = /<<PHONE\s*(\{[\s\S]*?\})\s*>>/.exec(reply || "");
+  const say = (reply || "").replace(/<<PHONE[\s\S]*?>>/g, "").trim();
+  const out = { say, action: "none", time: "", label: "", title: "", start: "", end: "", due: "", text: "", url: "" };
+  if (!m) return out;
+  let a;
+  try { a = JSON.parse(m[1]); } catch { return out; }
+  const str = (k) => String(a[k] ?? "").slice(0, 500);
+  if (a.action === "alarm" && a.time) Object.assign(out, { action: "alarm", time: str("time"), label: str("label") || "JARVIS" });
+  else if (a.action === "event" && a.title && a.start) Object.assign(out, { action: "event", title: str("title"), start: str("start"), end: str("end") || plusHour(str("start")) });
+  else if (a.action === "reminder" && a.title) Object.assign(out, { action: "reminder", title: str("title"), due: str("due") });
+  else if (a.action === "note" && (a.text || a.title)) Object.assign(out, { action: "note", title: str("title") || "JARVIS", text: str("text") || str("title") });
+  else if (a.action === "open" && a.app) {
+    const name = norm(str("app")).trim();
+    Object.assign(out, { action: "open", url: APPS[name] || name.replace(/[^a-z0-9]/g, "") + "://" });
+  }
+  return out;
+}
+
+async function cloudAnswer(conversation, voice, lang, note = "", siri = false) {
   const L = lines(lang);
   let reply;
   if (!hasBrain()) {
@@ -186,13 +226,13 @@ async function cloudAnswer(conversation, voice, lang, note = "") {
       const history = (await db("messages", { conversation, limit: 24 })).filter((m) => m.content);
       while (history.length && history[0].role !== "user") history.shift();
       const query = history.filter((m) => m.role === "user").slice(-3).map((m) => m.content).join(" ");
-      reply = await think((n) => systemPrompt(env("JARVIS_NAME", "JARVIS"), lang, voice, n), history, { query }) || L.failed;
+      reply = await think((n) => systemPrompt(env("JARVIS_NAME", "JARVIS"), lang, voice, n) + (siri ? "\n" + phoneRules() : ""), history, { query }) || L.failed;
     } catch (e) {
       console.error("cloud brain:", e.message);
       reply = e.quota ? L.quota : L.failed;
     }
   }
-  await db("say", { conversation, role: "assistant", content: reply, brain: "cloud" });
+  await db("say", { conversation, role: "assistant", content: splitAction(reply).say, brain: "cloud" });
   return { done: true, brain: "cloud", reply, note };
 }
 
@@ -315,6 +355,24 @@ export default async function handler(req, res) {
       case "quiz":
         if (!hasBrain()) return res.json({ error: lines(lang).noKey });
         return res.json(await quiz(String(b.topic || "").slice(0, 120), lang, String(b.level || "").slice(0, 20)));
+
+      case "siri": {  // "Hey Siri, JARVIS": one request, the answer and what to do on the iPhone (mobile/SIRI.md)
+        const text = String(b.text || "").trim().slice(0, 2000);
+        if (!text) return res.json(splitAction("…"));
+        const conv = (await db("conversations")).find((c) => c.main)?.id || (await db("new_conversation", { title: "Siri" })).id;
+        await db("say", { conversation: conv, role: "user", content: text });
+        let reply = null;
+        if ((await db("status")).pc_online) {
+          const job = await db("enqueue", { conversation: conv, text, voice: true, args: { siri: true, rules: phoneRules() } });
+          const until = Date.now() + 25000;  // Siri doesn't wait forever
+          let j = { status: "pending" };
+          while (["pending", "taken"].includes(j.status) && Date.now() < until) j = await waitJob(job.id, true);
+          if (j.status === "done") reply = j.reply;
+          else if (j.status === "pending" || j.status === "taken") reply = lines(lang).siriLate;
+        }
+        if (reply === null) reply = (await cloudAnswer(conv, true, lang, "", true)).reply;
+        return res.json(splitAction(reply));
+      }
 
       case "wait": {  // the phone asks how its message to the PC is going
         const job = await waitJob(b.job, !!b.working);

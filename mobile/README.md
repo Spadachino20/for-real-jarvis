@@ -20,6 +20,9 @@ An app for your phone (installable from the browser, no store) that talks to you
 - **Study**: practice questions made from what your notes say you're studying (an exam, a subject), with a hint
   before the answer and a "ask JARVIS" button that takes it to the chat. Needs a Groq or Gemini key.
 
+- **Siri (iPhone)**: "Hey Siri, JARVIS" talks to your JARVIS and sets alarms, calendar events, reminders and notes,
+  or opens apps, on the iPhone itself, PC on or off. See [SIRI.md](SIRI.md).
+
 ```
 phone app (Vercel) ──► Supabase (meeting point) ◄── jarvis/phone.py on your PC (outbound only, every 2 s)
         └──► Groq, then Gemini, when the PC is off
