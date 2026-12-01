@@ -361,6 +361,8 @@ def app(with_voice: bool) -> None:
         house.announce = said
         house.start()  # settings start_house "light": no OpenClaw needed when the PC turns on
         parts["brain"] = Brain()
+        from .phone import run as phone_bridge  # your phone reaches this JARVIS while the PC is on (idle until linked)
+        threading.Thread(target=phone_bridge, daemon=True, name="phone").start()
         if with_voice:
             from .voice import Ears, hotkey_listener
             parts["ears"] = Ears(heard, orb.set_state)

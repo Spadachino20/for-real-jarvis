@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#05090f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>J.A.R.V.I.S.</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/orb-192.png">
+  <link rel="apple-touch-icon" href="/icons/orb-192.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <!-- password -->
+  <section id="login" class="screen" hidden>
+    <div class="orb big" aria-hidden="true"><i></i><i></i><i></i></div>
+    <h1>J.A.R.V.I.S.</h1>
+    <form id="login-form">
+      <input id="password" type="password" autocomplete="current-password" data-ph="password" required>
+      <button type="submit" data-t="enter"></button>
+      <p id="login-error" class="error" hidden></p>
+    </form>
+  </section>
+
+  <!-- the app -->
+  <section id="app" class="screen" hidden>
+    <header>
+      <button id="menu" class="icon" data-aria="conversations">☰</button>
+      <div class="who">
+        <div id="orb" class="orb" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div>
+          <div id="name">JARVIS</div>
+          <button id="status" class="status" data-aria="brain"></button>
+        </div>
+      </div>
+      <button id="new" class="icon" data-aria="new">＋</button>
+    </header>
+
+    <main id="chat" aria-live="polite"></main>
+
+    <form id="composer">
+      <button id="mic" type="button" class="icon round" data-aria="mic">🎙️</button>
+      <textarea id="text" rows="1" data-ph="write"></textarea>
+      <button id="send" type="submit" class="icon round" data-aria="send">➤</button>
+    </form>
+  </section>
+
+  <!-- conversations -->
+  <aside id="drawer" hidden>
+    <div class="drawer-head">
+      <h2 data-t="conversations"></h2>
+      <button id="close-drawer" class="icon">✕</button>
+    </div>
+    <button id="new2" class="wide" data-t="new"></button>
+    <ul id="conversations"></ul>
+    <div class="drawer-foot">
+      <label><input id="speak" type="checkbox"> <span data-t="speak"></span></label>
+      <button id="logout" class="link" data-t="logout"></button>
+    </div>
+  </aside>
+
+  <script src="/app.js"></script>
+</body>
+</html>

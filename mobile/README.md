@@ -1,0 +1,56 @@
+# JARVIS on your phone
+
+An app for your phone (installable from the browser, no store) that talks to your JARVIS:
+
+- **PC on:** your message goes to your real agent on the PC (OpenClaw, Hermes or Claude Code): same memory,
+  same tools, it can control the PC. The answer is marked 🖥️ PC.
+- **PC off:** a pocket brain (Gemini, free tier) answers, with your notes as its memory. It's marked ☁️ Cloud and
+  it says so: it can't touch the PC. When the PC comes back, your agent gets what was said meanwhile.
+- Conversations are kept and can be resumed from either brain. "Main" is the orb's own conversation.
+- Talk with the 🎙️ button (Chrome on Android) and hear the answer (or turn on "read answers aloud").
+
+```
+phone app (Vercel) ──► Supabase (meeting point) ◄── jarvis/phone.py on your PC (outbound only, every 2 s)
+        └──► Gemini, when the PC is off
+```
+
+Nothing listens on your PC and no port is opened: the PC asks the meeting point for messages.
+
+## Set it up
+
+1. **Supabase** (free): new project → SQL editor → paste [`supabase.sql`](supabase.sql) → run.
+   Make two long random secrets (one for the app's server, one for your PC) and register their SHA-256:
+   ```sql
+   insert into jarvis_keys values
+     ('server', encode(extensions.digest('<server secret>', 'sha256'), 'hex')),
+     ('pc',     encode(extensions.digest('<pc secret>', 'sha256'), 'hex'));
+   ```
+2. **Gemini key** (free): https://aistudio.google.com/apikey
+3. **Vercel**: import this repo, Root Directory `mobile`, and add these environment variables:
+
+   | Variable | Value |
+   |---|---|
+   | `SUPABASE_URL` | `https://<ref>.supabase.co` |
+   | `SUPABASE_KEY` | the project's publishable key |
+   | `JARVIS_SERVER_SECRET` | the server secret |
+   | `APP_PASSWORD` | the password you'll type on the phone |
+   | `GEMINI_API_KEY` | your Gemini key |
+   | `JARVIS_NAME` | optional, e.g. `JARVIS` |
+   | `TIME_ZONE` | optional, e.g. `America/La_Paz` |
+   | `GEMINI_MODEL` | optional, default `gemini-flash-latest` |
+
+4. **Phone**: open the Vercel URL in Chrome → type the password → menu ⋮ → *Add to Home screen*.
+5. **PC** (once, in the `for-real-jarvis` folder):
+   ```powershell
+   .venv\Scripts\python -m jarvis.phone link https://<ref>.supabase.co <publishable key> <pc secret> C:\path\to\your\notes
+   ```
+   The last argument is optional: a folder of `.md` notes (e.g. an Obsidian vault). They're kept up to date
+   for the pocket brain every 10 minutes while the orb runs. From then on the orb links itself every time it starts.
+
+## Good to know
+
+- Your notes and phone messages go to Google when the pocket brain answers. On Gemini's free tier Google may use
+  them to improve its products; leave out the notes folder if that's not OK for you.
+- The free Gemini quota runs out sometimes: the app says so and it comes back by itself.
+- A Supabase free project pauses after a week with no activity; the PC's bridge keeps it awake while it's on.
+- Your agent sees phone messages tagged `[PHONE: ...]` / `[PHONE VOICE: ...]`, so it knows you're away from the PC.
