@@ -271,6 +271,18 @@ $("mic").onclick = () => {
   rec.start();
 };
 
+// ---------- iPhone keyboard: it doesn't shrink the page, it slides it up (header gone, composer cut). Fit to what's visible. ----------
+if (window.visualViewport) {
+  const fit = () => { document.documentElement.style.setProperty("--app-h", visualViewport.height + "px"); window.scrollTo(0, 0); };
+  visualViewport.addEventListener("resize", fit);
+  visualViewport.addEventListener("scroll", fit);
+  fit();
+}
+$("text").addEventListener("focus", () => $("app").classList.add("typing"));
+$("text").addEventListener("blur", () => $("app").classList.remove("typing"));
+// tapping send or the mic keeps the keyboard up (and the button where your finger is)
+["send", "mic"].forEach((id) => $(id).addEventListener("pointerdown", (e) => { if (document.activeElement === $("text")) e.preventDefault(); }));
+
 // ---------- go ----------
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 if (store.get("password")) start().catch((e) => { if (e.message !== "401") showLogin(T.offline); });
