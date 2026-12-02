@@ -10,7 +10,7 @@ import sys
 from . import addressed, guard, settings
 
 failed = []
-for m, flag in (("guard", "--check"), ("reminders", "--check"), ("addressed", ""), ("stt", ""), ("house", ""), ("settings", ""), ("study", "")):
+for m, flag in (("guard", "--check"), ("reminders", "--check"), ("addressed", ""), ("stt", ""), ("house", ""), ("settings", ""), ("phone", "--check"), ("study", "")):
     if not (settings.DATA.parent / "jarvis" / f"{m}.py").exists():
         continue  # study.py is optional
     r = subprocess.run([sys.executable, "-m", f"jarvis.{m}", *([flag] if flag else [])], capture_output=True, text=True,

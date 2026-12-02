@@ -1,0 +1,393 @@
+// JARVIS on your phone: the app's only server endpoint (a Vercel function).
+// PC on  -> the message waits in the meeting point (Supabase) and your PC's bridge (jarvis/phone.py) hands it to your real agent.
+// PC off -> a pocket brain answers (Groq's free models one after another, then Gemini), with your notes (your second brain)
+//           as its memory, and says it's the cloud.
+import { timingSafeEqual } from "node:crypto";
+
+const env = (k, d = "") => process.env[k] || d;
+
+async function db(action, args = {}) {
+  const r = await fetch(env("SUPABASE_URL").replace(/\/$/, "") + "/rest/v1/rpc/jarvis", {
+    method: "POST",
+    headers: { apikey: env("SUPABASE_KEY"), "Content-Type": "application/json" },
+    body: JSON.stringify({ secret: env("JARVIS_SERVER_SECRET"), action, args }),
+  });
+  if (!r.ok) throw new Error(`db ${action}: ${r.status} ${(await r.text()).slice(0, 200)}`);
+  return r.json();
+}
+
+function passwordOk(given) {
+  const a = Buffer.from(String(given || "")), b = Buffer.from(env("APP_PASSWORD"));
+  return b.length > 0 && a.length === b.length && timingSafeEqual(a, b);
+}
+
+const LINES = {
+  es: {
+    noKey: "Mi cerebro de bolsillo no tiene clave todavía, señor. Falta GROQ_API_KEY o GEMINI_API_KEY en Vercel.",
+    quota: "Se me acabó el cupo gratis de todos mis cerebros en la nube por ahora, señor. Vuelve solo en un rato (o mañana).",
+    failed: "No pude pensar en la nube ahora mismo, señor. Intentá de nuevo en un momento.",
+    pcLate: "Tu PC no respondió a tiempo; te contesto desde la nube.",
+    pcDown: "El agente de tu PC no está respondiendo; te contesto desde la nube.",
+    siriLate: "Tu PC sigue en eso, señor. La respuesta te queda en la app.",
+  },
+  en: {
+    noKey: "My pocket brain has no key yet, sir. GROQ_API_KEY or GEMINI_API_KEY is missing in Vercel.",
+    quota: "All my cloud brains are out of free quota for now, sir. It comes back on its own in a while (or tomorrow).",
+    failed: "I couldn't think in the cloud just now, sir. Try again in a moment.",
+    pcLate: "Your PC didn't answer in time; answering from the cloud.",
+    pcDown: "Your PC's agent isn't answering; answering from the cloud.",
+    siriLate: "Your PC is still on it, sir. The answer will be in the app.",
+  },
+};
+const lines = (lang) => LINES[lang] || LINES.es;
+
+let notesCache = { at: 0, list: [] };
+const noteText = (n) => `=== ${n.path} ===\n${n.content.trim()}`;
+async function noteList() {
+  if (Date.now() - notesCache.at < 5 * 60e3) return notesCache.list;
+  notesCache = { at: Date.now(), list: await db("notes") };
+  return notesCache.list;
+}
+const notes = async () => (await noteList()).map(noteText).join("\n\n");
+
+const norm = (t) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+// Groq's free tier takes ~8K tokens a minute, so it gets the notes that matter for this question, not all of them.
+// ponytail: word counting, not embeddings; good enough for a few dozen notes.
+export function pickNotes(list, query, max) {
+  const full = list.map(noteText).join("\n\n");
+  if (full.length <= max) return full;
+  const words = [...new Set(norm(query).split(/[^a-z0-9]+/).filter((w) => w.length > 2))];  // 3 letters: SAT, f1...
+  const score = (n) => {
+    const t = norm(n.path + " " + n.content);
+    return words.reduce((s, w) => s + t.split(w).length - 1, 0) + (/indice|index|readme|soul|perfil|user/i.test(n.path) ? 3 : 0);
+  };
+  const out = [];
+  let size = 0;
+  for (const n of [...list].sort((a, b) => score(b) - score(a))) {
+    const room = max - size;
+    if (room < 200) break;
+    const t = noteText(n).slice(0, room);
+    out.push(t);
+    size += t.length + 2;
+  }
+  return out.join("\n\n") + "\n\n(Only the notes most related to this are shown; there are more.)";
+}
+
+function systemPrompt(name, lang, voice, notesText) {
+  const now = new Date().toLocaleString(lang === "en" ? "en-GB" : "es-BO", {
+    timeZone: env("TIME_ZONE", "UTC"), dateStyle: "full", timeStyle: "short" });
+  return [
+    `You are ${name}, the user's personal AI agent. Right now you're answering from their phone app, in the cloud: ` +
+      "the computer where your full self lives is off or not reachable. From here you cannot control the PC, open apps, " +
+      "see the screen, send messages or set reminders on the PC: if asked, say so in one sentence and offer to do it once the PC is on " +
+      "(the app hands messages to the PC by itself when it's on).",
+    "Your identity, personality and everything you know about the user are in their notes below (their second brain). " +
+      "Follow the personality described there for you, and use the notes whenever the user asks about themselves, their projects or plans. " +
+      "If something isn't in the notes, say you don't know; never invent facts, prices or real-time data.",
+    voice ? "This will be read aloud: answer in 1-2 short sentences, no lists, no markdown."
+          : "Keep it short unless the question needs depth. Markdown is fine.",
+    `Answer in the user's language${lang === "es" ? " (Spanish)" : ""}. Now: ${now}.`,
+    notesText ? `\n# The user's notes\n\n${notesText}` : "\n(The user has no notes yet.)",
+  ].join("\n");
+}
+
+async function gemini(system, history, useSearch = true, model = env("GEMINI_MODEL", "gemini-flash-latest"), json = false) {
+  const body = {
+    systemInstruction: { parts: [{ text: system }] },
+    contents: history.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+    generationConfig: { temperature: json ? 0.9 : 0.7, maxOutputTokens: json ? 2048 : 1024,
+                        ...(json ? { responseMimeType: "application/json" } : {}) },
+  };
+  if (useSearch && !json) body.tools = [{ google_search: {} }];
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    method: "POST", headers: { "x-goog-api-key": env("GEMINI_API_KEY"), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (r.status === 429) {
+    const e = new Error("quota"); e.quota = true; throw e;
+  }
+  if (r.status === 404 && model !== "gemini-2.5-flash") return gemini(system, history, useSearch, "gemini-2.5-flash", json);
+  if (r.status === 400 && useSearch && !json) return gemini(system, history, false, model);  // a model without search
+  if (!r.ok) throw new Error(`gemini ${r.status}: ${(await r.text()).slice(0, 300)}`);
+  const data = await r.json();
+  return (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
+}
+
+const GROQ_MODELS = () => env("GROQ_MODELS", "openai/gpt-oss-120b,qwen/qwen3.8-27b,llama-3.3-70b-versatile,openai/gpt-oss-20b,llama-3.1-8b-instant")
+  .split(",").map((s) => s.trim()).filter(Boolean);
+const GROQ_NOTES_CHARS = 12000, GROQ_HISTORY_CHARS = 5000;  // ~5K tokens in, so a whole request fits the free 6-8K a minute
+const hasBrain = () => !!(env("GROQ_API_KEY") || env("GEMINI_API_KEY"));
+
+async function groq(model, system, history, json) {
+  const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST", headers: { Authorization: `Bearer ${env("GROQ_API_KEY")}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model, temperature: json ? 0.9 : 0.7, max_tokens: json ? 2048 : 1024,
+      messages: [{ role: "system", content: system }, ...history.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }))],
+      ...(json ? { response_format: { type: "json_object" } } : {}),
+      ...(model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" } : {}),
+    }),
+  });
+  if (!r.ok) {
+    const e = new Error(`groq ${model} ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    e.quota = r.status === 429 || r.status === 413;
+    throw e;
+  }
+  const data = await r.json();
+  return (data.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+}
+
+function lastChars(history, max) {
+  const out = [];
+  let size = 0;
+  for (const m of [...history].reverse()) {
+    if (out.length && size + m.content.length > max) break;
+    out.unshift(m.content.length > max ? { ...m, content: m.content.slice(-max) } : m);
+    size += m.content.length;
+  }
+  while (out.length > 1 && out[0].role !== "user") out.shift();
+  return out;
+}
+
+// Each Groq model has its own free quota, so when one runs out the next answers; Gemini (with Google search) is the last one.
+async function think(makeSystem, history, { json = false, query = "" } = {}) {
+  let quota = false;
+  if (env("GROQ_API_KEY")) {
+    const system = makeSystem(pickNotes(await noteList(), query, GROQ_NOTES_CHARS)), short = lastChars(history, GROQ_HISTORY_CHARS);
+    for (const model of GROQ_MODELS()) {
+      try {
+        const text = await groq(model, system, short, json);
+        if (text) return text;
+      } catch (e) {
+        console.error("cloud brain:", e.message);
+        quota ||= e.quota;
+      }
+    }
+  }
+  if (env("GEMINI_API_KEY")) {
+    try {
+      return await gemini(makeSystem(await notes()), history, !json, undefined, json);
+    } catch (e) {
+      if (!e.quota) throw e;
+      quota = true;
+    }
+  }
+  const e = new Error(quota ? "quota" : "no brain answered");
+  e.quota = quota;
+  throw e;
+}
+
+// ---------- Siri: "Hey Siri, JARVIS" (the JARVIS shortcut, mobile/SIRI.md) does things on the iPhone ----------
+// Either brain ends its answer with one <<PHONE {...}>> line; the shortcut reads the fields and does it.
+const nowHere = () => new Date().toLocaleString("sv-SE", { timeZone: env("TIME_ZONE", "UTC") }).slice(0, 16);  // "2026-12-01 19:40"
+export const phoneRules = () =>
+  "PHONE ACTIONS: this message came through Siri on the user's iPhone, which can do these by itself: set an alarm, add a calendar event, " +
+  "add a reminder, write a note, open an app. When the user asks for one of those, do NOT do it on the PC: confirm in one short sentence " +
+  "and end your answer with exactly one line <<PHONE {json}>>, the json being one of " +
+  '{"action":"alarm","time":"YYYY-MM-DD HH:MM","label":"..."} / {"action":"event","title":"...","start":"YYYY-MM-DD HH:MM","end":"YYYY-MM-DD HH:MM"} / ' +
+  '{"action":"reminder","title":"...","due":"YYYY-MM-DD HH:MM"} / {"action":"note","title":"...","text":"..."} / {"action":"open","app":"spotify"}. ' +
+  `Times are the user's local time; now it is ${nowHere()}. Anything else: answer normally, no PHONE line.`;
+
+const APPS = { spotify: "spotify://", whatsapp: "whatsapp://", instagram: "instagram://", youtube: "youtube://", tiktok: "snssdk1233://",
+  telegram: "tg://", netflix: "nflx://", maps: "maps://", mapas: "maps://", music: "music://", musica: "music://", "apple music": "music://",
+  calendar: "calshow://", calendario: "calshow://", notes: "mobilenotes://", notas: "mobilenotes://", reminders: "x-apple-reminderkit://",
+  recordatorios: "x-apple-reminderkit://", settings: "App-prefs:", ajustes: "App-prefs:", photos: "photos-redirect://", fotos: "photos-redirect://",
+  mail: "message://", correo: "message://", jarvis: "https://jarvis-cel.vercel.app" };
+const plusHour = (t) => { const d = new Date(t.replace(" ", "T") + ":00Z"); return isNaN(d) ? t : new Date(+d + 3600e3).toISOString().slice(0, 16).replace("T", " "); };
+
+// "Done, sir. <<PHONE {...}>>" -> what Siri says, and the action as flat fields the shortcut can read (always all of them).
+export function splitAction(reply) {
+  const m = /<<PHONE\s*(\{[\s\S]*?\})\s*>>/.exec(reply || "");
+  const say = (reply || "").replace(/<<PHONE[\s\S]*?>>/g, "").trim();
+  const out = { say, action: "none", time: "", label: "", title: "", start: "", end: "", due: "", text: "", url: "" };
+  if (!m) return out;
+  let a;
+  try { a = JSON.parse(m[1]); } catch { return out; }
+  const str = (k) => String(a[k] ?? "").slice(0, 500);
+  if (a.action === "alarm" && a.time) Object.assign(out, { action: "alarm", time: str("time"), label: str("label") || "JARVIS" });
+  else if (a.action === "event" && a.title && a.start) Object.assign(out, { action: "event", title: str("title"), start: str("start"), end: str("end") || plusHour(str("start")) });
+  else if (a.action === "reminder" && a.title) Object.assign(out, { action: "reminder", title: str("title"), due: str("due") });
+  else if (a.action === "note" && (a.text || a.title)) Object.assign(out, { action: "note", title: str("title") || "JARVIS", text: str("text") || str("title") });
+  else if (a.action === "open" && a.app) {
+    const name = norm(str("app")).trim();
+    Object.assign(out, { action: "open", url: APPS[name] || name.replace(/[^a-z0-9]/g, "") + "://" });
+  }
+  return out;
+}
+
+async function cloudAnswer(conversation, voice, lang, note = "", siri = false) {
+  const L = lines(lang);
+  let reply;
+  if (!hasBrain()) {
+    reply = L.noKey;
+  } else {
+    try {
+      const history = (await db("messages", { conversation, limit: 24 })).filter((m) => m.content);
+      while (history.length && history[0].role !== "user") history.shift();
+      const query = history.filter((m) => m.role === "user").slice(-3).map((m) => m.content).join(" ");
+      reply = await think((n) => systemPrompt(env("JARVIS_NAME", "JARVIS"), lang, voice, n) + (siri ? "\n" + phoneRules() : ""), history, { query }) || L.failed;
+    } catch (e) {
+      console.error("cloud brain:", e.message);
+      reply = e.quota ? L.quota : L.failed;
+    }
+  }
+  await db("say", { conversation, role: "assistant", content: splitAction(reply).say, brain: "cloud" });
+  return { done: true, brain: "cloud", reply, note };
+}
+
+// ---------- study: practice questions out of what the notes say you're studying ----------
+const STUDY_WORDS = "estudio estudiar examen materia repasar study exam subject review SAT";
+const QUIZ_LANG =(lang) => (lang === "en" ? "English" : "Spanish (the question itself may stay in English if the exam is in English, e.g. the SAT)");
+
+async function quizTopics(lang) {
+  const text = await think((n) =>
+    "You read a student's personal notes and list what they are studying or preparing (exams, subjects, topics to review). " +
+      'Reply JSON: {"topics": ["...", ...]} with 4 to 14 short, specific topics (e.g. "SAT Math: circles", "SAT R&W: evidence"), most important first. ' +
+      `If the notes mention nothing to study, return a few general useful ones. Topic names in ${QUIZ_LANG(lang)}.\n\n# Notes\n\n` + n,
+    [{ role: "user", content: "List the topics." }], { json: true, query: STUDY_WORDS });
+  return JSON.parse(text).topics || [];
+}
+
+async function quiz(topic, lang, level) {
+  const text = await think((n) =>
+    "You are a tutor making ONE practice question for this student, at the level of the real exam they're preparing (see their notes). " +
+      "Never repeat the exact examples from the notes; make a new one. Multiple choice, 4 options, exactly one correct. " +
+      "The hint guides without giving the answer away (the student prefers a hint first). The explanation is short and step by step. " +
+      'Reply JSON: {"topic": "...", "question": "...", "options": ["A...", "B...", "C...", "D..."], "answer": 0, "hint": "...", "explanation": "..."} ' +
+      `(answer = index 0-3). Use plain text math like x^2, sqrt(3), (x-2)/(x+1); no LaTeX. Language: ${QUIZ_LANG(lang)}.\n\n# Notes\n\n` + n,
+    [{ role: "user", content: `Topic: ${topic || "pick one they need to review"}. Difficulty: ${level || "medium"}. Seed ${Math.random().toString(36).slice(2, 8)}.` }],
+    { json: true, query: `${topic} ${STUDY_WORDS}` });
+  const q = JSON.parse(text);
+  if (!Array.isArray(q.options) || q.options.length !== 4 || !(q.answer >= 0 && q.answer < 4)) throw new Error("bad quiz");
+  return q;
+}
+
+// Waits here for the PC (up to 8 s) so the phone hears the moment the job is picked up or answered, instead of
+// asking again and again: one request per change, and no second and a half lost between asks.
+async function waitJob(id, seenTaken) {
+  const until = Date.now() + 8000;
+  for (;;) {
+    const job = await db("job", { id });
+    if (!["pending", "taken"].includes(job.status) || (job.status === "taken" && !seenTaken) || Date.now() > until) return job;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}
+
+const slug = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "nota";
+
+export default async function handler(req, res) {
+  if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
+  if (!passwordOk(req.headers["x-jarvis-password"])) return res.status(401).json({ error: "wrong password" });
+  const b = req.body || {};
+  const lang = b.lang === "en" ? "en" : "es";
+  try {
+    switch (b.action) {
+      case "login":
+        return res.json({ ok: true, name: env("JARVIS_NAME", "JARVIS"), status: await db("status") });
+      case "status":
+      case "conversations":
+        return res.json(await db(b.action));
+      case "messages":
+        return res.json(await db("messages", { conversation: b.conversation }));
+      case "new_conversation":
+        return res.json(await db("new_conversation", { title: b.title || "" }));
+      case "rename":
+        return res.json(await db("rename", { conversation: b.conversation, title: b.title }));
+      case "delete":
+        return res.json(await db("delete", { conversation: b.conversation }));
+
+      case "send": {  // a new message: to your PC if it's on, else to the pocket brain
+        const text = String(b.text || "").trim().slice(0, 8000);
+        if (!text || !b.conversation) return res.status(400).json({ error: "empty" });
+        await db("say", { conversation: b.conversation, role: "user", content: text });
+        const status = b.brain === "cloud" ? { pc_online: false } : await db("status");
+        if (status.pc_online) {
+          const job = await db("enqueue", { conversation: b.conversation, text, voice: !!b.voice });
+          return res.json({ done: false, brain: "pc", job: job.id });
+        }
+        return res.json(await cloudAnswer(b.conversation, !!b.voice, lang));
+      }
+
+      // ---------- the PC tab ----------
+      case "button": {  // a button on the phone, done by the PC's bridge (no agent, no tokens)
+        const status = await db("status");
+        if (!status.pc_online) return res.json({ done: true, ok: false, offline: true });
+        const job = await db("enqueue", { kind: "action", args: { name: String(b.name || ""), value: String(b.value ?? "") } });
+        return res.json({ done: false, job: job.id });
+      }
+      case "button_wait": {
+        const job = await waitJob(b.job, true);
+        if (job.status === "done" || job.status === "error") return res.json({ done: true, ok: job.status === "done", reply: job.reply });
+        if (job.status === "expired") return res.json({ done: true, ok: false, offline: true });
+        return res.json({ done: false });
+      }
+
+      // ---------- reminders and quick notes: they wait for the PC however long it's off ----------
+      case "reminder_add": {
+        const when = String(b.when || ""), text = String(b.text || "").trim().slice(0, 300);
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(when) || !text) return res.status(400).json({ error: "bad reminder" });
+        const repeat = ["daily", "weekdays", "weekly"].includes(b.repeat) ? b.repeat : "";
+        await db("inbox_add", { kind: "reminder", payload: { when, text, repeat } });
+        return res.json({ ok: true });
+      }
+      case "inbox":
+        return res.json(await db("inbox"));
+      case "inbox_cancel":
+        return res.json(await db("inbox_cancel", { id: b.id }));
+      case "notes":
+        return res.json(await db("notes"));
+      case "note_add": {
+        const text = String(b.text || "").trim().slice(0, 20000), title = String(b.title || "").trim().slice(0, 80) || text.split("\n")[0].slice(0, 60);
+        if (!text) return res.status(400).json({ error: "empty" });
+        const day = new Date().toLocaleDateString("en-CA", { timeZone: env("TIME_ZONE", "UTC") });
+        const path = `${env("NOTES_INBOX", "buzon")}/${day}-phone-${slug(title)}.md`;
+        const source = lang === "en" ? "Written by the user on their phone" : "Escrita por el usuario desde el celular";
+        await db("inbox_add", { kind: "note", payload: { path, content: `# ${title}\n\n${text}\n\n_${source}, ${day}._\n` } });
+        notesCache.at = 0;
+        return res.json({ ok: true, path });
+      }
+
+      // ---------- study ----------
+      case "quiz_topics":
+        if (!hasBrain()) return res.json({ error: lines(lang).noKey });
+        return res.json({ topics: await quizTopics(lang) });
+      case "quiz":
+        if (!hasBrain()) return res.json({ error: lines(lang).noKey });
+        return res.json(await quiz(String(b.topic || "").slice(0, 120), lang, String(b.level || "").slice(0, 20)));
+
+      case "siri": {  // "Hey Siri, JARVIS": one request, the answer and what to do on the iPhone (mobile/SIRI.md)
+        const text = String(b.text || "").trim().slice(0, 2000);
+        if (!text) return res.json(splitAction("…"));
+        const conv = (await db("conversations")).find((c) => c.main)?.id || (await db("new_conversation", { title: "Siri" })).id;
+        await db("say", { conversation: conv, role: "user", content: text });
+        let reply = null;
+        if ((await db("status")).pc_online) {
+          const job = await db("enqueue", { conversation: conv, text, voice: true, args: { siri: true, rules: phoneRules() } });
+          const until = Date.now() + 25000;  // Siri doesn't wait forever
+          let j = { status: "pending" };
+          while (["pending", "taken"].includes(j.status) && Date.now() < until) j = await waitJob(job.id, true);
+          if (j.status === "done") reply = j.reply;
+          else if (j.status === "pending" || j.status === "taken") reply = lines(lang).siriLate;
+        }
+        if (reply === null) reply = (await cloudAnswer(conv, true, lang, "", true)).reply;
+        return res.json(splitAction(reply));
+      }
+
+      case "wait": {  // the phone asks how its message to the PC is going
+        const job = await waitJob(b.job, !!b.working);
+        if (job.status === "done") return res.json({ done: true, brain: "pc", reply: job.reply });
+        if (job.status === "expired" || job.status === "error") {
+          const L = lines(lang);
+          return res.json(await cloudAnswer(b.conversation, !!b.voice, lang, job.status === "expired" ? L.pcLate : L.pcDown));
+        }
+        return res.json({ done: false, brain: "pc", working: job.status === "taken" });
+      }
+    }
+    return res.status(400).json({ error: "unknown action" });
+  } catch (e) {
+    console.error(e);
+    if (e.quota) return res.json({ error: lines(lang).quota });
+    return res.status(500).json({ error: "server error" });
+  }
+}
