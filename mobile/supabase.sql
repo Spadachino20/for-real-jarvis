@@ -214,3 +214,8 @@ end $$;
 
 revoke all on function jarvis(text, text, jsonb) from public;
 grant execute on function jarvis(text, text, jsonb) to anon, authenticated;
+
+-- a button's answer (a screenshot, the PC's voice) is read once: don't keep megabytes of them
+create extension if not exists pg_cron;
+select cron.schedule('jarvis-clean-buttons', '*/10 * * * *',
+  $$delete from public.jobs where kind = 'action' and done_at < now() - interval '10 minutes'$$);
