@@ -232,13 +232,36 @@ function orb(mode) { $("orb").className = "orb " + (mode || ""); }
 $("speak").checked = store.get("speak", false);
 $("speak").onchange = () => store.set("speak", $("speak").checked);
 
-function speak(text) {
-  if (!("speechSynthesis" in window) || !text) return orb("");
-  speechSynthesis.cancel();
-  const clean = text.replace(/[*_`#>]/g, "").replace(/https?:\/\/\S+/g, "").replace(/\p{Extended_Pictographic}/gu, "");
+// The PC's own voice when it's on (the bridge makes it, jarvis/phone.py speech); the phone's voice when it's off.
+const player = new Audio();
+const SILENT = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
+// the iPhone only lets a page play sound it started from a tap: the first tap unlocks the player for later
+document.addEventListener("pointerdown", () => { player.src = SILENT; player.play().catch(() => {}); }, { once: true });
+
+async function pcVoice(clean) {
+  if (!state.pcOnline || state.forceCloud) return false;
+  try {
+    let r = await api("button", { name: "tts", value: clean.slice(0, 1500) });
+    const until = Date.now() + 30000;
+    while (!r.done && Date.now() < until) r = { ...(await api("button_wait", { job: r.job })), job: r.job };
+    if (!r.ok || !String(r.reply || "").startsWith("data:audio")) return false;
+    player.src = r.reply;
+    player.onplay = () => orb("speaking");
+    player.onended = player.onerror = () => orb("");
+    await player.play();
+    return true;
+  } catch { return false; }
+}
+
+async function speak(text) {
+  const clean = (text || "").replace(/<<PHONE[\s\S]*?>>/g, "").replace(/[*_`#>]/g, "").replace(/https?:\/\/\S+/g, "").replace(/\p{Extended_Pictographic}/gu, "").trim();
+  if (!clean) return orb("");
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  if (await pcVoice(clean)) return;
+  if (!("speechSynthesis" in window)) return orb("");
   const u = new SpeechSynthesisUtterance(clean);
   const voices = speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith(LANG));
-  u.voice = voices.find((v) => /male|hombre|diego|jorge|daniel|google/i.test(v.name)) || voices[0] || null;
+  u.voice = voices.find((v) => /jorge|juan|diego|carlos|daniel|arthur|male|hombre/i.test(v.name)) || voices[0] || null;  // a man's voice if the phone has one
   u.lang = u.voice?.lang || (LANG === "en" ? "en-GB" : "es-US");
   u.rate = 1.05;
   u.onstart = () => orb("speaking");
@@ -251,7 +274,7 @@ let rec = null;
 $("mic").onclick = () => {
   if (rec) { rec.stop(); return; }
   if (!Recognition) { addMessage("assistant", T.noMic, "", "note"); return; }
-  if ("speechSynthesis" in window) speechSynthesis.cancel();  // talking over him shuts him up
+  player.pause(); if ("speechSynthesis" in window) speechSynthesis.cancel();  // talking over him shuts him up
   rec = new Recognition();
   rec.lang = LANG === "en" ? "en-US" : "es-419";
   rec.interimResults = true;

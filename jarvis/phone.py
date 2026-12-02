@@ -144,6 +144,27 @@ def screenshot() -> str:
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
+def speech(text: str) -> str:
+    """The orb's own voice for the phone (same voice as on the PC): a light WAV as a data URL."""
+    import base64
+    import io
+    import wave
+    import numpy as np
+    from . import voice
+    s = settings.load()
+    audio, sr = voice._synth(voice.clean(text)[:1500], s["voice"], s["speak_english"] or s["language"] == "en")
+    audio = np.asarray(audio, dtype=np.float32).ravel()
+    n = max(1, int(len(audio) * 16000 / sr))  # 16 kHz: plenty for a voice, a third lighter
+    audio = np.interp(np.linspace(0, len(audio) - 1, n), np.arange(len(audio)), audio)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes((np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes())
+    return "data:audio/wav;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
 def action(name: str, value: str = "") -> tuple[bool, str]:
     """One button. Returns (ok, what to show)."""
     from . import panel, reminders
@@ -159,6 +180,8 @@ def action(name: str, value: str = "") -> tuple[bool, str]:
         return err is None, err or "ok"
     if name == "screenshot":
         return True, screenshot()
+    if name == "tts":
+        return True, speech(value)
     if name == "lock":
         import ctypes
         return bool(ctypes.windll.user32.LockWorkStation()), "ok"
