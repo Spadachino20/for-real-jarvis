@@ -22,6 +22,8 @@ An app for your phone (installable from the browser, no store) that talks to you
 
 - **Siri (iPhone)**: "Hey Siri, JARVIS" talks to your JARVIS and sets alarms, calendar events, reminders and notes,
   or opens apps, on the iPhone itself, PC on or off. See [SIRI.md](SIRI.md).
+- **Widget (iPhone)**: home-screen and lock-screen widget with the PC's state, what's playing, your next reminders and
+  a button to talk to JARVIS. See [WIDGET.md](WIDGET.md).
 
 ```
 phone app (Vercel) ──► Supabase (meeting point) ◄── jarvis/phone.py on your PC (outbound only, every 2 s)

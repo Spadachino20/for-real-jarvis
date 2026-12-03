@@ -299,3 +299,8 @@ function answer(i) {
     send(`${T.explainThis}\n\n${q.question}\n${q.options.map((o, n) => `${"ABCD"[n]}) ${o.replace(/^[A-D][).:]\s*/, "")}`).join("\n")}\n(${"ABCD"[q.answer]})`);
   };
 }
+
+// Deep links (the home-screen widget opens /#pc, /#reminders...): start on that tab.
+const fromLink = () => { const t = location.hash.slice(1); if (["chat", "pc", "reminders", "notes", "study"].includes(t)) showTab(t); };
+addEventListener("hashchange", fromLink);
+fromLink();
