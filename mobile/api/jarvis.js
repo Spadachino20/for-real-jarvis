@@ -285,6 +285,21 @@ export default async function handler(req, res) {
     switch (b.action) {
       case "login":
         return res.json({ ok: true, name: env("JARVIS_NAME", "JARVIS"), status: await db("status") });
+      case "widget": {  // the home-screen widget (mobile/widget/JARVIS.js): everything it shows, in one small request
+        const [s, inbox] = await Promise.all([db("status"), db("inbox")]);
+        const info = s.pc || {}, pc = info.pc || {}, m = info.music;
+        const reminders = [
+          ...inbox.filter((i) => i.kind === "reminder").map((i) => ({ at: i.payload.when, text: i.payload.text, waiting: true })),
+          ...(info.reminders || []).map((r) => ({ at: r.at, text: r.text })),
+        ].filter((r) => r.at).sort((a, b) => a.at.localeCompare(b.at));
+        return res.json({
+          name: env("JARVIS_NAME", "JARVIS"), pc_online: !!s.pc_online, pc_seen: s.pc_seen || null, host: info.host || "",
+          cpu: pc.cpu ?? null, ram: pc.ram_pct ?? null,
+          music: m && m.title ? { title: m.title, artist: m.artist || m.app || "", playing: m.state === "playing" } : null,
+          mode: info.mode?.active ? (info.modes || []).find((x) => x.id === info.mode.active)?.title || info.mode.active : "",
+          reminders: reminders.slice(0, 3), now: nowHere(),
+        });
+      }
       case "status":
       case "conversations":
         return res.json(await db(b.action));
