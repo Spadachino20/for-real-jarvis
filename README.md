@@ -281,6 +281,7 @@ you visit can press them.
 | `clap_mode` / `horns_mode` | `""` / `juego` | the mode two claps / the 🤘 gesture start |
 | `gestures` | `false` | webcam hand gestures, trained on your own hands (see below) |
 | `fast_wake` / `wake_threshold` | `true` / `0.5` | beep ~0.2 s after "Hey Jarvis" (openWakeWord) instead of after the transcription |
+| `trust_wake` | `true` | when the beep already fired in a phrase but Parakeet loses "Jarvis" in the full transcription, he keeps the phrase instead of going back to sleep; `false` = the stricter old check |
 | `whisper_model` | `"small"` | **On a laptop:** `"base"` (~120 MB, ~0.7 s per phrase) instead of `"small"` (~260 MB, ~1.9 s). On the CPU, Whisper runs without torch (~270 MB less); `"stt": "parakeet"` is ~10x faster but takes ~850 MB |
 | `onset_min_rms` | `0.012` | how loud "Jarvis" must start for the fast beep; raise it if a noisy room wakes him |
 | `copilot_voice` | `"jarvis"` | `"gemini"` uses Gemini's own voice: ~2 s faster, but it's not JARVIS's |
