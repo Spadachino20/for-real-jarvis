@@ -3,6 +3,7 @@
 data/exam.json: [{"heard": "Abre Al Spotify", "talking": false, "verdict": "yes"},   who he thinks you're talking to (addressed.py)
                  {"command": "shutdown /s", "needs": "power"}]                        what the brake must stop ("" = nothing)
 """
+import importlib.util
 import json
 import subprocess
 import sys
@@ -10,9 +11,10 @@ import sys
 from . import addressed, guard, settings
 
 failed = []
-for m, flag in (("guard", "--check"), ("reminders", "--check"), ("addressed", ""), ("stt", ""), ("house", ""), ("settings", ""), ("study", "")):
-    if not (settings.DATA.parent / "jarvis" / f"{m}.py").exists():
-        continue  # study.py is optional
+for m, flag in (("guard", "--check"), ("reminders", "--check"), ("addressed", ""), ("stt", ""), ("house", ""), ("settings", "")):
+    if m == "stt" and importlib.util.find_spec("RealtimeSTT") is None:
+        print("skip stt (RealtimeSTT not installed)")  # the ears are heavy (torch); the light CI run leaves them out
+        continue
     r = subprocess.run([sys.executable, "-m", f"jarvis.{m}", *([flag] if flag else [])], capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=120)
     print(("ok   " if not r.returncode else "FAIL ") + m)
