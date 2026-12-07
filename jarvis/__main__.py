@@ -129,7 +129,20 @@ def app(with_voice: bool) -> None:
             if parts["ears"]:
                 parts["ears"].speak(text)
 
+    def timings(via: str, phrase: dict, t0: float, t1: float) -> None:
+        """One line per answer in the log; the panel's latency card reads it (panel.timings).
+        mic: you stopped talking -> the mic closed the phrase. understand: -> the text. agent: -> its first sentence.
+        tts: first sentence -> you hear it. speak: first sentence -> he's done. total: you stopped -> you hear him."""
+        ears, now = parts["ears"], time.time()
+        heard_at = getattr(ears, "first_audio_at", None) if via == "voice" else None
+        line = (f"understand {phrase.get('understand', 0.0):.2f}s | agent {t1 - t0:.2f}s | speak {now - t1:.2f}s"
+                + (f" | mic {phrase['mic']:.2f}s" if "mic" in phrase else "")
+                + (f" | tts {heard_at - t1:.2f}s" if heard_at and heard_at >= t1 else "")
+                + (f" | total {heard_at - phrase['voice_end']:.2f}s" if heard_at and "voice_end" in phrase else ""))
+        print(time.strftime("%H:%M:%S"), f"timings {via}: {line}")
+
     def think(text: str, voice: bool) -> None:
+        phrase = dict(getattr(parts["ears"], "last_turn", {})) if voice and parts["ears"] else {}  # this phrase's, before the next one
         with turn:
             orb.set_state("thinking")
             while parts["brain"] is None:
@@ -182,9 +195,7 @@ def app(with_voice: bool) -> None:
                     parts["ears"].speak(reply)
                 else:
                     orb.set_state("idle")
-            heard = getattr(parts["ears"], "last_transcription", 0.0) if voice else 0.0
-            print(time.strftime("%H:%M:%S"), f"timings {'voice' if voice else 'chat'}: "
-                  f"understand {heard:.1f}s | agent {t1 - t0:.1f}s | speak {time.time() - t1:.1f}s")
+            timings("voice" if voice else "chat", phrase, t0, t1)
 
     def clapped() -> None:
         """Clap-clap (or snap-snap): straight into work mode, no agent in between."""
@@ -264,6 +275,7 @@ def app(with_voice: bool) -> None:
 
     def overheard(text: str, note: str) -> None:
         """Open mic, without his name: nothing is shown or said unless the agent takes it as his."""
+        phrase = dict(getattr(parts["ears"], "last_turn", {}))
         if parts["brain"] is None or not turn.acquire(blocking=False):
             return  # busy with something you did ask him
         try:
@@ -304,7 +316,7 @@ def app(with_voice: bool) -> None:
 
             parts["ears"].speak(first, then=the_rest())
             orb.show("JARVIS", " ".join([first, *rest]).strip())
-            print(time.strftime("%H:%M:%S"), f"timings voice: understand {parts['ears'].last_transcription:.1f}s | agent {t1 - t0:.1f}s | speak {time.time() - t1:.1f}s")
+            timings("voice", phrase, t0, t1)
         finally:
             parts["doing"] = ""
             turn.release()

@@ -165,9 +165,11 @@ def output() -> int | None:
     return index
 
 
-def _play(audio, sr: int) -> None:
+def _play(audio, sr: int, started: Callable[[], None] | None = None) -> None:
     with _audio_lock:
         sd.play(audio, sr, device=output(), latency="low" if len(audio) < sr // 4 else None)  # a beep: ~0.1 s sooner
+        if started:
+            started()  # latency: the moment you start hearing him
         t0, window = time.time(), sr // 20
         while sd.get_stream().active:  # instead of sd.wait(): feed the orb while it plays
             i = int((time.time() - t0) * sr)
@@ -287,7 +289,7 @@ def set_elevenlabs_key(key: str, voice_name: str = "Daniel") -> str | None:
     return None
 
 
-def _speak_elevenlabs(text: str, name: str) -> bool:
+def _speak_elevenlabs(text: str, name: str, started: Callable[[], None] | None = None) -> bool:
     """Streams the voice as it arrives (starts in ~0.5 s). False = couldn't: Kokoro speaks instead."""
     try:
         headers = _elevenlabs_headers(name)
@@ -306,6 +308,9 @@ def _speak_elevenlabs(text: str, name: str) -> bool:
                     chunk = rest + chunk
                     even = len(chunk) - len(chunk) % 2  # whole 16-bit samples
                     out.write(chunk[:even])
+                    if started:  # only the first chunk counts
+                        started()
+                        started = None
                     _mark("voice", np.frombuffer(chunk[:even], np.int16) / 32768)
                     rest = chunk[even:]
         return True
@@ -314,7 +319,8 @@ def _speak_elevenlabs(text: str, name: str) -> bool:
         return False
 
 
-def say(text: str) -> None:
+def say(text: str, started: Callable[[], None] | None = None) -> None:
+    """Speaks `text`. `started()` is called the moment the audio begins (for the latency panel)."""
     global _tts
     text = clean(text)
     if not text:
@@ -323,7 +329,7 @@ def say(text: str) -> None:
     voice = s["voice"]
     english = s["speak_english"] or s["language"] == "en"
     if voice.startswith("elevenlabs:"):
-        if _speak_elevenlabs(text, voice.split(":", 1)[1]):
+        if _speak_elevenlabs(text, voice.split(":", 1)[1], started):
             return
         voice = "bm_lewis" if english else "em_alex"
     with _tts_lock:
@@ -332,7 +338,20 @@ def say(text: str) -> None:
             _tts = Kokoro(str(settings.ROOT / "models/kokoro-v1.0.int8.onnx"), str(settings.ROOT / "models/voices-v1.0.bin"))
         audio, sr = _tts.create(text, voice=_style(voice), speed=SPEED, lang="en-gb" if english else "es")
     if not _cut.is_set():
-        _play(audio, sr)
+        _play(audio, sr, started)
+
+
+def voice_end(chunks: list[tuple[float, np.ndarray]], start: float, end: float) -> float | None:
+    """When you actually stopped talking: the last mic chunk of the phrase that was still loud (above 15 % of the
+    loudest one). The VAD closes the recording a bit after that; the gap is the "mic" stage of the latency panel."""
+    phrase = [(at, a) for at, a in chunks if start - 0.3 <= at <= end and a.size]
+    if not phrase:
+        return None
+    rms = [float(np.sqrt(np.mean(a.astype(np.float32) ** 2))) for _, a in phrase]
+    loud = max(rms)
+    if loud < 0.003:  # silence only: nothing to measure
+        return None
+    return next(at for (at, _), r in zip(reversed(phrase), reversed(rms)) if r >= 0.15 * loud)
 
 
 FILLERS = {
@@ -600,6 +619,7 @@ class Ears:
 
     def _stops(self) -> None:
         self._rec_end, self._ended_rec = time.time(), getattr(self, "_rec_start", 0.0)
+        self._voice_end = voice_end(list(self._ring), self._ended_rec, self._rec_end) or self._rec_end
         if self.awake():
             self.state("thinking")
 
@@ -642,9 +662,14 @@ class Ears:
         if not interruptible:
             self.mute(True)  # so he doesn't hear himself through the speakers
         last, self.said = text, [text]  # what he actually got to say (the fist cuts here)
+        self.first_audio_at = None  # latency: when the answer's first sound came out (fillers don't count)
+
+        def started() -> None:
+            if self.first_audio_at is None:
+                self.first_audio_at = time.time()
         self.recent = [(at, s) for at, s in getattr(self, "recent", []) if time.time() - at < 20] + [(time.time(), text)]  # echo check
         try:
-            say(text)
+            say(text, started)
             if callable(then):
                 then = [then()]
             for more in then or []:  # sentence by sentence, as the agent writes them
@@ -685,6 +710,10 @@ class Ears:
             try:
                 text = (self.rec.text() or "").strip()
                 self.last_transcription = time.time() - getattr(self, "_rec_end", time.time())
+                end = getattr(self, "_rec_end", time.time())
+                # latency of this phrase, kept apart: the next phrase can arrive while the agent still thinks
+                self.last_turn = {"mic": max(0.0, end - getattr(self, "_voice_end", end)), "understand": self.last_transcription,
+                                  "voice_end": getattr(self, "_voice_end", end)}
             except Exception:  # noqa: BLE001 — the watchdog closed the old recorder
                 continue
             if len(text) < 2 and self.awake() and not self.during_his_voice() and settings.load().get("stt") == "parakeet":
@@ -801,6 +830,8 @@ if __name__ == "__main__":  # self-test (no audio needed)
     said = ["Just a second, sir.", "I can't confirm it's on screen."]  # his own voice back through the mic vs. you over him
     assert echo_of("Just a second, sir.", said) and echo_of("I can't convert it's on screen.", said) and echo_of("sir", said)
     assert not echo_of("Jarvis, abrí Chrome", said) and not echo_of("Perdón que te corte, abrí Chrome", said)
+    voiced = [(10 + i * 0.032, np.full(512, 0.2 if i < 20 else 0.001, np.float32)) for i in range(35)]  # talk, then quiet
+    assert abs(voice_end(voiced, 10, 12) - (10 + 19 * 0.032)) < 1e-6 and voice_end(voiced, 20, 21) is None
     tone = 0.1 * np.sin(np.arange(8000) / 5).astype(np.float32)
     assert _paused(np.concatenate([tone, np.zeros(3200, np.float32)])) and not _paused(tone) and not _paused(np.zeros(9000, np.float32))
     print("voice ok; microphones:", ascii([n for _, n in microphones()]))

@@ -108,14 +108,20 @@ def _when(ms: float | None, fmt: str = "%d/%m %H:%M") -> str:
 # ---------- the PC ----------
 
 def timings(n: int = 14) -> list[dict]:
-    """From the orb's log: "18:35:12 timings voice: understand 1.2s | agent 4.2s | speak 6.6s"."""
-    pattern = re.compile(r"^(\d\d:\d\d):\d\d timings (\w+): understand ([\d.]+)s \| agent ([\d.]+)s \| speak ([\d.]+)s")
+    """From the orb's log, one line per answer:
+    "18:35:12 timings voice: understand 1.20s | agent 4.20s | speak 6.60s | mic 0.52s | tts 0.31s | total 6.40s".
+    mic, tts and total only exist in lines from voice answers written since they were added."""
+    line = re.compile(r"^(\d\d:\d\d):\d\d timings (\w+): (.*)$")
     try:
-        lines = LOG.read_text(encoding="utf-8", errors="replace").splitlines()[-400:]
+        lines = LOG.read_text(encoding="utf-8", errors="replace").splitlines()[-600:]
     except OSError:
         return []
-    rows = [m.groups() for m in map(pattern.match, lines) if m]
-    return [{"time": h, "via": v, "understand": float(u), "agent": float(a), "speak": float(s)} for h, v, u, a, s in rows[-n:]]
+    rows = []
+    for m in filter(None, map(line.match, lines)):
+        row = {"time": m[1], "via": m[2], **{k: float(v) for k, v in re.findall(r"(\w+) ([\d.]+)s", m[3])}}
+        if "agent" in row:
+            rows.append(row)
+    return rows[-n:]
 
 
 def music() -> dict:
@@ -839,4 +845,13 @@ if __name__ == "__main__":  # self-test of every read (presses no buttons)
         value = f()
         print(f"{name:12} {time.time() - t0:4.1f}s", json.dumps(value, ensure_ascii=False)[:160])
     assert _session_name("agent:main:whatsapp:direct:+100") == "Whatsapp +100"
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        LOG = Path(d) / "jarvis.log"
+        LOG.write_text("18:35:12 timings voice: understand 1.2s | agent 4.2s | speak 6.6s\n18:35:13 heard: hola\n"
+                       "18:36:00 timings voice: understand 0.40s | agent 1.10s | speak 3.00s | mic 0.52s | tts 0.31s | total 2.45s\n",
+                       encoding="utf-8")
+        old, new = timings()
+        assert old == {"time": "18:35", "via": "voice", "understand": 1.2, "agent": 4.2, "speak": 6.6}, old
+        assert new["mic"] == 0.52 and new["tts"] == 0.31 and new["total"] == 2.45, new
     print("panel ok")

@@ -328,6 +328,7 @@
         </div>
         <div class="col">
           <div class="card"><div class="label" data-t="music">Music</div><div id="hMusic" class="empty">—</div></div>
+          <div class="card"><div class="label"><span data-t="latency">Voice latency</span><small data-t="latencysub">usual, last 14</small></div><div id="hLatency" class="empty">—</div></div>
           <div class="card grow"><div class="label" data-t="nextrem">Next reminders</div><form class="quick remform"><input class="field grow" name="text" maxlength="200" required data-ph="remwhat">
             <input class="field" name="when" required style="width:96px" data-ph="remwhen">
             <select class="field" name="repeat"><option value="" data-t="once"></option><option value="daily" data-t="daily"></option><option value="weekdays" data-t="weekdays"></option><option value="weekly" data-t="weekly"></option></select>
@@ -496,7 +497,9 @@ const T = {
     ramhint: "These codes usually point to the RAM. Next step: run MemTest86.", nothing: "Nothing playing", on: "on", muted: "muted",
     normal: "normal", empty: "Empty.", task: "Sent to JARVIS: answer him in the chat.", openagent: "Open your agent ↗",
     idle: "idle", listening: "listening", thinking: "thinking", speaking: "speaking", loading: "loading", "mic off": "mic off", orboff: "orb off",
-    playing: "playing", paused: "paused", stopped: "stopped", free: "free"},
+    playing: "playing", paused: "paused", stopped: "stopped", free: "free",
+    latency: "Voice latency", latencysub: "usual, last 14", stmic: "Mic (end of phrase)", stunderstand: "Transcription", stagent: "Agent (1st sentence)",
+    sttts: "Voice (TTS)", lasttime: "last", slowest: "slowest", totalvoice: "from your last word to his first", nolatency: "Talk to him once and the stages show up here."},
   es: {home: "Inicio", chat: "Chat", modes: "Modos", tokens: "Tokens", automations: "Automatizaciones", sessions: "Sesiones", logs: "Registros", graph: "Grafo",
     onlyhere: "Solo desde esta PC", personalize: "Personalizar JARVIS", newmode: "Crear un modo", agent: "Agente", reply: "Respuesta",
     usual: "lo normal, últimas 14", tokenstoday: "Tokens hoy", oneclick: "un clic", music: "Música", nextrem: "Próximos recordatorios",
@@ -530,7 +533,9 @@ const T = {
     ramhint: "Estos códigos suelen apuntar a la RAM. Próximo paso: pasar MemTest86.", nothing: "Nada sonando", on: "prendido", muted: "silenciado",
     normal: "normal", empty: "Vacío.", task: "Se lo mandé a JARVIS: contestale en el chat.", openagent: "Abrir tu agente ↗",
     idle: "en espera", listening: "escuchando", thinking: "pensando", speaking: "hablando", loading: "cargando", "mic off": "mic apagado", orboff: "orbe apagado",
-    playing: "sonando", paused: "en pausa", stopped: "detenida", free: "libres"},
+    playing: "sonando", paused: "en pausa", stopped: "detenida", free: "libres",
+    latency: "Latencia de voz", latencysub: "lo normal, últimas 14", stmic: "Mic (fin de frase)", stunderstand: "Transcripción", stagent: "Agente (1ª frase)",
+    sttts: "Voz (TTS)", lasttime: "última", slowest: "la más lenta", totalvoice: "de tu última palabra a la primera de él", nolatency: "Hablale una vez y acá aparecen las etapas."},
 };
 const SHORT = "__SHORT__";  // your agent's name (data/identity.json)
 const t = k => String((T[LANG] || T.en)[k] ?? T.en[k] ?? k).replaceAll("JARVIS", SHORT);
@@ -915,7 +920,25 @@ drawStatus = function (d) {
   };
   dial("dCpu", p.cpu); dial("dRam", p.ram_pct); dial("dDisk", disk.pct, disk.letter);
   $("hNow").textContent = d.now || "";
+  drawLatency(Array.isArray(d.timings) ? d.timings : []);
 };
+
+// ---- voice latency per stage: mic -> transcription -> agent -> voice, from the orb's "timings" log lines
+function drawLatency(rows) {
+  const voice = rows.filter(x => x.via === "voice"), box = $("hLatency");
+  if (!voice.length) { box.className = "empty"; box.textContent = t("nolatency"); return; }
+  const stages = [["mic", "stmic"], ["understand", "stunderstand"], ["agent", "stagent"], ["tts", "sttts"]]
+    .map(([k, label]) => { const xs = voice.map(x => x[k]).filter(v => typeof v === "number");
+      return {label, n: xs.length, med: xs.length ? median(xs) : null, last: xs.length ? xs[xs.length - 1] : null}; })
+    .filter(s => s.n);
+  const sum = stages.reduce((a, s) => a + s.med, 0) || 1, slow = Math.max(...stages.map(s => s.med));
+  const totals = voice.map(x => x.total).filter(v => typeof v === "number");
+  const total = totals.length ? median(totals) : sum;
+  box.className = "";
+  box.innerHTML = `<div class="num">${total.toFixed(1)}<small>s</small></div><div class="sub" style="margin-bottom:8px">${t("totalvoice")}</div>`
+    + stages.map(s => meter(esc(t(s.label)) + (s.med === slow && stages.length > 1 ? ` <span class="tag">${t("slowest")}</span>` : ""),
+        100 * s.med / sum, `${s.med.toFixed(2)} s · ${t("lasttime")} ${s.last.toFixed(2)} s`, true)).join("");
+}
 
 // ---- reminders from the panel: the same as saying "recordame…"
 document.querySelectorAll(".remform").forEach((f) => {
