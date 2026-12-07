@@ -84,6 +84,54 @@ def split_wake(text: str, lang: str | None = None) -> tuple[bool, str]:
     return (True, m.group(1).strip()) if m else (False, text.strip())
 
 
+def _distance(a: str, b: str) -> int:
+    row = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        prev, row[0] = row[0], i
+        for j, cb in enumerate(b, 1):
+            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (ca != cb))
+    return row[-1]
+
+
+def name_like(word: str) -> bool:
+    """"Jervis", "Davis", "Java's", "Charvis": close enough to the name. Only used once the wake already fired
+    inside the phrase, never to wake him by itself (a "Davis" on TV doesn't call him)."""
+    w = re.sub(r"[^a-z]", "", _words(word)[0] if _words(word) else "")
+    names = {"jarvis"} | {re.sub(r"[^a-z]", "", n.lower()) for n in settings.identity()["wake"]}
+    return any(len(n) >= 4 and abs(len(w) - len(n)) <= 2 and _distance(w, n) <= max(1, len(n) // 3) for n in names if n)
+
+
+def _drop_words(text: str, n: int) -> str:
+    return re.sub(rf"^\W*(?:[\w']+[\s,.!:;-]*){{{n}}}", "", text.strip(), count=1).strip() if n else text.strip()
+
+
+def loose_wake(text: str, lang: str | None = None) -> str | None:
+    """The name misheard in the first words ("Jervis, con qué modelo estás") -> the request after it, else None."""
+    words = re.findall(r"[\w']+", text)
+    skip = 1 if words and re.fullmatch(WORDS[lang or _lang()]["wake"], words[0], re.I) else 0
+    for i in range(skip, min(skip + 2, len(words))):
+        if name_like(words[i]):
+            return _drop_words(text, i + 1)
+    return None
+
+
+def lost_name(full: str, partial: str, guess: bool, trust: bool = True) -> str | None:
+    """The wake fired inside this phrase, but its full transcription has no "Jarvis" (Parakeet drops it under load).
+    `partial` is what the quick read heard when he woke; `guess` = only the hinted Whisper heard the name in it.
+    Returns the request if the phrase is still for him, None if he woke by mistake."""
+    if (rest := loose_wake(full)) is not None:
+        return rest
+    if not guess:  # the quick read wrote the name itself (or openWakeWord heard it): the wake was sure
+        return full.strip() if trust else None
+    said, heard = _words(partial), _words(full)
+    starts_with_it = said and heard[:len(said)] == said
+    if not said or any(name_like(w) for w in said):  # "Java's" / nothing readable: that bit was the name
+        return _drop_words(full, len(said)) if starts_with_it else full.strip()
+    if not starts_with_it:  # the full text dropped the bit where Whisper heard the name: it was the name
+        return full.strip()
+    return None  # the words it took for "Jarvis" are still there, as other words: not him
+
+
 def is_stop(text: str, lang: str | None = None) -> bool:
     return bool(_stop_re(lang or _lang()).match(text))
 
@@ -467,8 +515,12 @@ def pick_microphone(sec: float = 4.0) -> str | None:
 
 class Ears:
     """Listens in a thread and calls `on_heard(text)`; `state(name)` tells the orb.
-    Watchdog: if the mic stops sending audio (some USB speakers freeze PyAudio), the ears rebuild themselves."""
+    Watchdog: if the mic stops sending audio (some USB speakers freeze PyAudio, a PC at 99% disk starves it), a phrase
+    never comes out of the transcription, or he stays "speaking" with no sound, the ears fix themselves."""
     NO_AUDIO_SEC = 6
+    STUCK_PHRASE_SEC = 30   # a finished phrase still not transcribed after this: the recorder is wedged
+    STUCK_VOICE_SEC = 45    # "speaking" this long without a sound: the playback hung, he'd never hear you again
+    REBUILD_WAIT_SEC = 20   # a new recorder that takes longer than this to open is given up on, and tried again
 
     def __init__(self, on_heard: Callable[[str], None], state: Callable[[str], None]) -> None:
         self.state, self.on_heard = state, on_heard
@@ -480,6 +532,9 @@ class Ears:
         self._load_spotter()
         self._ring: collections.deque = collections.deque(maxlen=110)  # ~3.5 s of mic, for _hear_name
         self._woke_rec = self._ended_rec = -1.0
+        self._woke_guess, self._woke_text = False, ""
+        self._gen, self._got_text, self._rebuilding, self._rearms = 0, time.time(), False, []
+        self._self_muted = False  # he muted the mic so as not to hear himself (not your mute)
         self._talk_until, self._asked = 0.0, False  # open mic (addressed.py): he just spoke / he asked something
         self.rec = self._create()
         threading.Thread(target=self._watchdog, daemon=True).start()
@@ -566,24 +621,75 @@ class Ears:
             score = max(self._oww.predict(frame).values())
             if score > settings.load().get("wake_threshold", 0.5) and time.time() - getattr(self, "_fast_woke", 0) > 3:
                 self._fast_woke, self._woke_rec, self._woke_guess = time.time(), getattr(self, "_rec_start", 0.0), False
+                self._woke_text = ""
                 self._oww.reset()
                 threading.Thread(target=self._wake, args=(True,), daemon=True).start()
 
     def _watchdog(self) -> None:
         while self.running:
             time.sleep(2)
-            if 0 < self._awake_until < time.time() and not self.speaking:
-                self._sleep()  # you said nothing more: back to rest (the orb used to stay lit)
-            if self.mic_on and time.time() - self._last_audio > self.NO_AUDIO_SEC:
-                print(time.strftime("%H:%M:%S"), "the mic stopped sending audio: rebuilding the ears")
-                old = self.rec
-                try:
-                    self.rec = self._create()
-                except Exception as e:  # noqa: BLE001 — retries next round
-                    print("couldn't rebuild the ears:", e)
-                    self._last_audio = time.time()
-                    continue
-                threading.Thread(target=old.shutdown, daemon=True).start()  # frees the stuck text()
+            try:
+                self._check()
+            except Exception as e:  # noqa: BLE001 — the watchdog itself must never die
+                print(time.strftime("%H:%M:%S"), "ears watchdog:", type(e).__name__, str(e)[:120])
+
+    def _check(self) -> None:
+        now = time.time()
+        if 0 < self._awake_until < now and not self.speaking:
+            self._sleep()  # you said nothing more: back to rest (the orb used to stay lit)
+        if self.speaking and now - getattr(self, "_spoke_from", now) > self.STUCK_VOICE_SEC \
+                and now - _levels["voice"][1] > self.STUCK_VOICE_SEC:
+            print(time.strftime("%H:%M:%S"), f"stuck 'speaking' {self.STUCK_VOICE_SEC} s with no sound: listening again")
+            self.speaking, self._spoke_until = False, now
+            if self._self_muted:
+                self._self_muted = False
+                self.mute(False)
+            self.state("listening" if self.awake() else "idle")
+        if self._rebuilding:
+            return
+        backoff = min(60, self.NO_AUDIO_SEC * 2 ** max(0, len([t for t in self._rearms if now - t < 60]) - 1))
+        if self.mic_on and now - self._last_audio > max(self.NO_AUDIO_SEC, backoff):
+            self._rearm(f"the mic stopped sending audio for {now - self._last_audio:.0f} s")
+        elif (self.mic_on and not getattr(self, "_handling", False)
+              and self._got_text < getattr(self, "_rec_end", 0) < now - self.STUCK_PHRASE_SEC):
+            self._rearm(f"a phrase has waited {now - self._rec_end:.0f} s for its transcription")
+
+    def _rearm(self, why: str) -> None:
+        """New recorder, without ever blocking the watchdog: opening the mic on a loaded PC can hang for long."""
+        self._rebuilding = True
+        self._rearms = [t for t in self._rearms if time.time() - t < 3600] + [time.time()]
+        print(time.strftime("%H:%M:%S"), f"{why}: rebuilding the ears ({len(self._rearms)} in the last hour)")
+        done = threading.Event()
+
+        def build() -> None:
+            try:
+                rec = self._create()
+            except Exception as e:  # noqa: BLE001 — retried next round
+                print(time.strftime("%H:%M:%S"), "couldn't rebuild the ears:", type(e).__name__, str(e)[:120])
+                self._last_audio = time.time()
+                return
+            finally:
+                done.set()
+            if not self.running:
+                threading.Thread(target=rec.shutdown, daemon=True).start()
+                return
+            old, self.rec = self.rec, rec
+            self._gen += 1
+            self._got_text = time.time()
+            if not self.mic_on:
+                self._set_mic(False)
+            threading.Thread(target=self._listen, daemon=True).start()  # the old text() may never return: don't wait on it
+            threading.Thread(target=old.shutdown, daemon=True).start()
+            print(time.strftime("%H:%M:%S"), "ears re-armed")
+
+        def watch() -> None:
+            if not done.wait(self.REBUILD_WAIT_SEC):
+                print(time.strftime("%H:%M:%S"), f"the new recorder took over {self.REBUILD_WAIT_SEC} s to open (PC busy?), still waiting")
+                done.wait()
+            self._rebuilding = False
+
+        threading.Thread(target=build, daemon=True).start()
+        threading.Thread(target=watch, daemon=True).start()
 
     def awake(self) -> bool:
         return time.time() < self._awake_until
@@ -647,6 +753,7 @@ class Ears:
                 if found and not self.awake() and not self.speaking:
                     rec = getattr(self, "_rec_start", 0.0)  # the recorder's phrase, so the loop knows this is the one
                     self._fast_woke, self._woke_rec, self._woke_guess = time.time(), rec if rec >= start - 0.6 else start, guess
+                    self._woke_text = text
                     print(time.strftime("%H:%M:%S"), f"name heard {time.time() - start:.2f}s into your phrase")
                     self._wake(True)
                     return
@@ -686,7 +793,13 @@ class Ears:
     def mute(self, off: bool) -> None:
         self.mic_on = not off
         self._last_audio = time.time()
-        self.rec.set_microphone(not off)
+        self._set_mic(not off)
+
+    def _set_mic(self, on: bool) -> None:
+        try:
+            self.rec.set_microphone(on)
+        except Exception as e:  # noqa: BLE001 — a dead recorder: the watchdog replaces it
+            print(time.strftime("%H:%M:%S"), "mic switch failed:", type(e).__name__, str(e)[:80])
 
     def speak(self, text: str, then=None) -> None:
         """Says `text`; `then` (the rest of the answer: sentences still arriving, or a function returning it) follows it."""
@@ -699,6 +812,7 @@ class Ears:
         _cut.clear()
         self.speaking, self._spoke_from = True, time.time()
         if not interruptible:
+            self._self_muted = True
             self.mute(True)  # so he doesn't hear himself through the speakers
         last, self.said = text, [text]  # what he actually got to say (the fist cuts here)
         self.first_audio_at = None  # latency: when the answer's first sound came out (fillers don't count)
@@ -721,7 +835,8 @@ class Ears:
                 say(more)
         finally:
             self.speaking, self._spoke_until = False, time.time()
-            if not interruptible:
+            if not interruptible and self._self_muted:
+                self._self_muted = False
                 self.mute(False)
             # he asked something ("¿Sigo?"): answer without the name. Otherwise back to waiting for "Jarvis"
             asked = last.strip().rstrip(" .!").endswith("?") or settings.load().get("follow_up", False)
@@ -735,106 +850,135 @@ class Ears:
         _cut.clear()
         self.speaking, self._spoke_from, self.said = True, time.time(), []  # a filler isn't part of the answer
         if not interruptible:
+            self._self_muted = True
             self.mute(True)
         try:
             say(text) if text else filler()
         finally:
             self.speaking, self._spoke_until = False, time.time()
-            if not interruptible:
+            if not interruptible and self._self_muted:
+                self._self_muted = False
                 self.mute(False)
 
     def loop(self) -> None:
+        """Blocks while the ears run. Each recorder gets its own listener: if a wedged one never returns from text(),
+        the watchdog's new recorder still gets heard."""
         self.state("idle")
-        while self.running:
+        self._listen()
+
+    def _listen(self) -> None:
+        gen, rec = self._gen, self.rec
+        while self.running and gen == self._gen:
             try:
-                text = (self.rec.text() or "").strip()
-                self.last_transcription = time.time() - getattr(self, "_rec_end", time.time())
-                end = getattr(self, "_rec_end", time.time())
-                # latency of this phrase, kept apart: the next phrase can arrive while the agent still thinks
-                self.last_turn = {"mic": max(0.0, end - getattr(self, "_voice_end", end)), "understand": self.last_transcription,
-                                  "voice_end": getattr(self, "_voice_end", end)}
-            except Exception:  # noqa: BLE001 — the watchdog closed the old recorder
+                text = (rec.text() or "").strip()
+            except Exception:  # noqa: BLE001 — the watchdog closed this recorder
+                time.sleep(0.2)
                 continue
-            if len(text) < 2 and self.awake() and not self.during_his_voice() and settings.load().get("stt") == "parakeet":
-                from . import stt  # you're talking to him and nothing came out: don't lose it
-                text = stt.second_try(getattr(self.rec, "last_transcription_bytes", None))
-                print(time.strftime("%H:%M:%S"), "empty transcription, second try:", repr(text[:80]))
-            called, request = split_wake(text)
-            if not called and (rest := addressed.name_at_end(text)):  # "¿qué hora es, Jarvis?"
-                called, request = True, rest
-            if not called and self._woke_rec == self._ended_rec:  # he woke inside this very phrase, the full text lost the name
-                if len(text.split()) <= 2:  # a lone "Jarvis" misheard ("Dervis"): not a request
-                    called, request = True, ""
-                elif settings.load().get("stt") == "parakeet":
-                    from . import stt
-                    # a guess (hinted Whisper) is only good for a lone "Jarvis": with more words after it, it was something else
-                    if self._woke_guess or not stt.says_name(getattr(self.rec, "last_transcription_bytes", None)):
-                        print(time.strftime("%H:%M:%S"), "woke by mistake, back to sleep:", text[:60])
-                        self._sleep()
-                        continue
-            if (not called and len(text.split()) <= 2 and not self.awake() and not self.during_his_voice()
-                    and settings.load().get("stt") == "parakeet"):
-                from . import stt  # Parakeet can drop the name entirely (""), so this runs before the junk check
-                if stt.says_name(getattr(self.rec, "last_transcription_bytes", None)):
-                    print(time.strftime("%H:%M:%S"), "name found by the second check:", repr(text))
-                    called, request = True, ""
-            if not called and (len(text) < 2 or is_junk(text)):
-                if not self.speaking:  # _stops showed "thinking": there's nothing to think about
-                    self.state("listening" if self.awake() else "idle")
-                continue
-            from . import copilot
-            if copilot.active():  # watching your screen: Gemini hears the mic itself; here only "stop" and "turn it off"
-                if is_stop(text):
-                    cut()
-                elif copilot.hear(text):
-                    print(time.strftime("%H:%M:%S"), "copilot turned off by:", text[:80])
-                continue
-            open_mic = settings.load().get("open_mic") and not called and not self.during_his_voice()
-            if open_mic and not (self.awake() and not self._asked):  # (awake after a bare "Jarvis": it's for him)
-                from .panel import _pending
-                if not (_pending and addressed.decide(text, True) == "maybe" and len(text.split()) <= 3):  # the yes/no he's waiting for
-                    verdict = addressed.decide(text, time.time() < max(self._talk_until, self._awake_until))
-                    every = settings.load().get("open_mic") == "all"
-                    if every and verdict == "no" and (len(text.split()) >= 2 or addressed._REPLY.match(text)):
-                        verdict = "all"  # your agent decides, with the whole conversation in mind
-                    if verdict == "no":  # someone else's: silence, and not even the words in the log
-                        print(time.strftime("%H:%M:%S"), f"overheard, not for him ({len(text.split())} words)")
-                        if self._awake_until:
-                            self._sleep()
-                        continue
-                    print(time.strftime("%H:%M:%S"), f"open mic, {'order' if verdict == 'yes' else 'maybe for him'}:", text[:80])
-                    note = addressed.ORDER if verdict == "yes" else addressed.OPEN_ALL if every else addressed.OPEN_MIC
-                    threading.Thread(target=self.on_heard, args=(request, note), daemon=True).start()
-                    continue
-            print(time.strftime("%H:%M:%S"), "heard:", text[:80])
-            if self.during_his_voice():  # only "Jarvis…" or a stop phrase cut him off; the rest is his echo
-                if echo_of(text, [s for _, s in getattr(self, "recent", [])]) and not is_stop(text):
-                    print(time.strftime("%H:%M:%S"), "his own voice came back through the mic, ignored")
-                    continue
-                if settings.load().get("barge_in"):  # headphones: it's you, not his echo
-                    self.on_barge()
-                    if is_stop(text):
-                        continue
-                    called = True  # what you said over him is for him
-                elif not (called or is_stop(text)):
-                    continue
-                print(time.strftime("%H:%M:%S"), "cut off by you:", text)
+            if gen != self._gen:
+                return  # an old recorder's last words: the new listener has taken over
+            self._got_text = time.time()
+            self.last_transcription = time.time() - getattr(self, "_rec_end", time.time())
+            end = getattr(self, "_rec_end", time.time())
+            # latency of this phrase, kept apart: the next phrase can arrive while the agent still thinks
+            self.last_turn = {"mic": max(0.0, end - getattr(self, "_voice_end", end)), "understand": self.last_transcription,
+                              "voice_end": getattr(self, "_voice_end", end)}
+            self._handling = True
+            try:
+                self._handle(text)
+            except Exception as e:  # noqa: BLE001 — one bad phrase must not stop the ears
+                print(time.strftime("%H:%M:%S"), "couldn't handle a phrase:", type(e).__name__, str(e)[:120])
+            finally:
+                self._handling, self._got_text = False, time.time()
+        if self.running and gen == 0:  # loop() is the app's boot thread: keep it alive while later listeners run
+            while self.running:
+                time.sleep(1)
+
+    def _handle(self, text: str) -> None:
+        if len(text) < 2 and self.awake() and not self.during_his_voice() and settings.load().get("stt") == "parakeet":
+            from . import stt  # you're talking to him and nothing came out: don't lose it
+            text = stt.second_try(getattr(self.rec, "last_transcription_bytes", None))
+            print(time.strftime("%H:%M:%S"), "empty transcription, second try:", repr(text[:80]))
+        called, request = split_wake(text)
+        if not called and (rest := addressed.name_at_end(text)):  # "¿qué hora es, Jarvis?"
+            called, request = True, rest
+        from . import copilot
+        if copilot.active():  # watching your screen: Gemini hears the mic itself; here only "stop" and "turn it off"
+            if is_stop(text):
                 cut()
-                if not called or len(request) < 2 or is_stop(request):
-                    continue  # you only wanted him quiet; he keeps listening 8 s without the name
-            elif is_stop(text) and self.awake():
-                continue  # "stop" when he's already quiet: nothing to do
-            if not (called or self.awake()):
-                if self._awake_until:
+            elif copilot.hear(text):
+                print(time.strftime("%H:%M:%S"), "copilot turned off by:", text[:80])
+            return  # before the false-wake check: "dejá de acompañarme" must turn it off even if the name got lost
+        if not called and self._woke_rec == self._ended_rec:  # he woke inside this very phrase, the full text lost the name
+            if len(text.split()) <= 2:  # a lone "Jarvis" misheard ("Dervis"): not a request
+                called, request = True, ""
+            elif settings.load().get("stt") == "parakeet":
+                kept = lost_name(text, self._woke_text, self._woke_guess, settings.load().get("trust_wake", True))
+                if kept is None and not self._woke_guess:
+                    from . import stt
+                    if stt.says_name(getattr(self.rec, "last_transcription_bytes", None)):
+                        kept = text
+                if kept is None:
+                    print(time.strftime("%H:%M:%S"), f"woke by mistake, back to sleep (heard {self._woke_text!r} as the name):", text[:60])
                     self._sleep()
-                continue  # background talk: not for JARVIS
-            if called and len(request) < 2:  # just "Jarvis": wait for the request
-                self._wake()
-                continue
-            # stays awake while he thinks and talks (open mic: no need, what's for him gets through anyway)
-            self._awake_until = 0.0 if settings.load().get("open_mic") else time.time() + 60
-            # in another thread: the ears keep listening while he thinks and talks (so you can cut him off)
-            threading.Thread(target=self.on_heard, args=(request,), daemon=True).start()
+                    return
+                print(time.strftime("%H:%M:%S"), f"the name got lost in the transcription, kept anyway (woke on {self._woke_text!r}):", text[:60])
+                called, request = True, kept
+        if (not called and len(text.split()) <= 2 and not self.awake() and not self.during_his_voice()
+                and settings.load().get("stt") == "parakeet"):
+            from . import stt  # Parakeet can drop the name entirely (""), so this runs before the junk check
+            if stt.says_name(getattr(self.rec, "last_transcription_bytes", None)):
+                print(time.strftime("%H:%M:%S"), "name found by the second check:", repr(text))
+                called, request = True, ""
+        if not called and (len(text) < 2 or is_junk(text)):
+            if not self.speaking:  # _stops showed "thinking": there's nothing to think about
+                self.state("listening" if self.awake() else "idle")
+            return
+        open_mic = settings.load().get("open_mic") and not called and not self.during_his_voice()
+        if open_mic and not (self.awake() and not self._asked):  # (awake after a bare "Jarvis": it's for him)
+            from .panel import _pending
+            if not (_pending and addressed.decide(text, True) == "maybe" and len(text.split()) <= 3):  # the yes/no he's waiting for
+                verdict = addressed.decide(text, time.time() < max(self._talk_until, self._awake_until))
+                every = settings.load().get("open_mic") == "all"
+                if every and verdict == "no" and (len(text.split()) >= 2 or addressed._REPLY.match(text)):
+                    verdict = "all"  # your agent decides, with the whole conversation in mind
+                if verdict == "no":  # someone else's: silence, and not even the words in the log
+                    print(time.strftime("%H:%M:%S"), f"overheard, not for him ({len(text.split())} words)")
+                    if self._awake_until:
+                        self._sleep()
+                    return
+                print(time.strftime("%H:%M:%S"), f"open mic, {'order' if verdict == 'yes' else 'maybe for him'}:", text[:80])
+                note = addressed.ORDER if verdict == "yes" else addressed.OPEN_ALL if every else addressed.OPEN_MIC
+                threading.Thread(target=self.on_heard, args=(request, note), daemon=True).start()
+                return
+        print(time.strftime("%H:%M:%S"), "heard:", text[:80])
+        if self.during_his_voice():  # only "Jarvis…" or a stop phrase cut him off; the rest is his echo
+            if echo_of(text, [s for _, s in getattr(self, "recent", [])]) and not is_stop(text):
+                print(time.strftime("%H:%M:%S"), "his own voice came back through the mic, ignored")
+                return
+            if settings.load().get("barge_in"):  # headphones: it's you, not his echo
+                self.on_barge()
+                if is_stop(text):
+                    return
+                called = True  # what you said over him is for him
+            elif not (called or is_stop(text)):
+                return
+            print(time.strftime("%H:%M:%S"), "cut off by you:", text)
+            cut()
+            if not called or len(request) < 2 or is_stop(request):
+                return  # you only wanted him quiet; he keeps listening 8 s without the name
+        elif is_stop(text) and self.awake():
+            return  # "stop" when he's already quiet: nothing to do
+        if not (called or self.awake()):
+            if self._awake_until:
+                self._sleep()
+            return  # background talk: not for JARVIS
+        if called and len(request) < 2:  # just "Jarvis": wait for the request
+            self._wake()
+            return
+        # stays awake while he thinks and talks (open mic: no need, what's for him gets through anyway)
+        self._awake_until = 0.0 if settings.load().get("open_mic") else time.time() + 60
+        # in another thread: the ears keep listening while he thinks and talks (so you can cut him off)
+        threading.Thread(target=self.on_heard, args=(request,), daemon=True).start()
 
     def close(self) -> None:
         self.running = False
@@ -880,4 +1024,12 @@ if __name__ == "__main__":  # self-test (no audio needed)
     assert abs(voice_end(voiced, 10, 12) - (10 + 19 * 0.032)) < 1e-6 and voice_end(voiced, 20, 21) is None
     tone = 0.1 * np.sin(np.arange(8000) / 5).astype(np.float32)
     assert _paused(np.concatenate([tone, np.zeros(3200, np.float32)])) and not _paused(tone) and not _paused(np.zeros(9000, np.float32))
+    # the name lost in a phrase that did wake him (Parakeet under load): kept, unless the "name" is still there as other words
+    assert all(name_like(w) for w in ("Jervis", "Java's", "Charvis", "Davis")) and not any(name_like(w) for w in ("con", "Carlos", "modelo", "Harvey"))
+    assert lost_name("¿Con qué modelo estás?", "Java's", True) == "¿Con qué modelo estás?"
+    assert lost_name("Java's, ¿con qué modelo estás?", "Java's", True) == "¿con qué modelo estás?"
+    assert lost_name("Jervis, ¿qué hora es?", "Jarvis", False) == "¿qué hora es?"
+    assert lost_name("¿Con qué modelo estás?", "Jarvis", False) == "¿Con qué modelo estás?"
+    assert lost_name("¿Con qué modelo estás?", "Jarvis", False, trust=False) is None
+    assert lost_name("con qué modelo estás", "con qué", True) is None
     print("voice ok; microphones:", ascii([n for _, n in microphones()]))
