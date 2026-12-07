@@ -30,6 +30,10 @@ Your agent keeps its brain, memory, tools and channels (WhatsApp, Telegram, Disc
 - 🟦 **An orb** that floats over your screen and shows what JARVIS is doing (listening, thinking, speaking).
 - 🎙️ **A voice**: say *"Hey Jarvis"* (or press **Ctrl+Shift+J**), talk, and cut him off with *"stop"*.
 - 👀 **"Look at my screen"**: he sees what you see, only when you ask (the orb flashes white every time he looks).
+- 🎮 **Copilot mode** *(new)*: *"Jarvis, watch my screen with me"* and he watches it **live** while you play or work,
+  talks you through it and warns you without being asked. Same voice, same memory: the trick he taught you
+  today, he remembers next week. Say *"stop watching"* and he's back to normal.
+- 🎄 **A Christmas hat** for the orb in December (optional, `christmas_hat`).
 - 🔔 **He speaks first**: warns you when RAM, a disk or the battery is in trouble, and welcomes you back when
   you sit down again (the time, where you were, your next reminder).
 - 🧭 **"Where were we?"**: he brings back the window you were in and tells you what you'd asked him.
@@ -49,6 +53,7 @@ It ships as a **skeleton**: no modes, no personality, nothing about anyone. JARV
 | A brain | **OpenClaw** (recommended: the full panel works), **Hermes Agent** or **Claude Code** |
 | Python 3.12 | the installer offers to install it |
 | A microphone | headphones work best (he won't hear himself) |
+| A Gemini key *(optional)* | only for copilot mode; free at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
 
 ### Don't have an agent yet?
 
@@ -192,6 +197,21 @@ JARVIS checks the key, saves it only on your PC (`data/elevenlabs.key`), switche
 hello. Pick another one in right-click → **Voice**. If the key ever runs out or there's no internet, he falls
 back to the local voice by himself. To stop using it, pick a non-ElevenLabs voice (or delete the file).
 
+## Copilot mode
+
+JARVIS watches your screen **live** (about one frame a second) and talks to you while you play or work:
+he explains what's happening, answers *"what do I do here?"*, and speaks up on his own when something matters.
+It runs on Google's Gemini Live, but it's still **JARVIS**: his voice, his name for you, and everything you
+talk about is saved in his memory, so the trick he showed you today he still knows next week.
+
+1. Get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+2. Right-click the orb → **Gemini key (copilot)…** and paste it (it's saved in `data/`, never uploaded).
+3. Say *"Jarvis, watch my screen with me"* (or *"be my copilot"*).
+
+Turn it off with *"stop watching"*, *"that's all"* or *"turn off copilot"*;
+it also switches off by itself after 10 minutes of a still screen. The free tier is enough for normal sessions;
+Gemini's free tier may use what it sees to improve its models, so don't leave it on over private stuff.
+
 ## What you can say
 
 | | |
@@ -215,6 +235,8 @@ back to the local voice by himself. To stop using it, pick a non-ElevenLabs voic
 | "Tell Ana I'm running late" | WhatsApp to a contact in `whatsapp_contacts`, after you say yes |
 | "Look into X in the background" / "…and let me know when you're done" | works on it in a separate session and tells you when it's ready |
 | "Stop" / "Jarvis, …" while he talks | cuts him off |
+| "Watch my screen with me" / "Be my copilot" | copilot mode: he watches live and talks you through it |
+| "Stop watching" / "Turn off copilot" | back to normal |
 
 ## The panel
 
@@ -261,6 +283,12 @@ you visit can press them.
 | `gestures` | `false` | webcam hand gestures, trained on your own hands (see below) |
 | `fast_wake` / `wake_threshold` | `true` / `0.5` | beep ~0.2 s after "Hey Jarvis" (openWakeWord) instead of after the transcription |
 | `whisper_model` | `"small"` | **On a laptop:** `"base"` (~120 MB, ~0.7 s per phrase) instead of `"small"` (~260 MB, ~1.9 s). On the CPU, Whisper runs without torch (~270 MB less); `"stt": "parakeet"` is ~10x faster but takes ~850 MB |
+| `onset_min_rms` | `0.012` | how loud "Jarvis" must start for the fast beep; raise it if a noisy room wakes him |
+| `copilot_voice` | `"jarvis"` | `"gemini"` uses Gemini's own voice: ~2 s faster, but it's not JARVIS's |
+| `copilot_model` / `copilot_gemini_voice` | `"gemini-4-live"` / `"Charon"` | the Live model and its voice |
+| `copilot_idle_min` / `copilot_change` | `10` / `3.0` | minutes of a still screen before it turns off / how much the screen must change to send a frame |
+| `copilot_duplex` | `false` | `true` keeps the mic open while he talks (only with headphones) |
+| `christmas_hat` | `true` | the orb wears a hat in December |
 
 ### Hand gestures (webcam)
 
@@ -299,6 +327,7 @@ jarvis/
   voice.py      ears (RealtimeSTT: Silero VAD + faster-whisper) and voice (Kokoro / ElevenLabs)
   stt.py        optional Parakeet TDT v3 ears: "stt": "parakeet" + pip install "onnx-asr[cpu,hub]" (~10x faster on CPU)
   widget.py     the orb (tkinter)
+  copilot.py    copilot mode (Gemini Live over a websocket: screen + mic in, JARVIS's voice out)
   panel.py      the panel's server (Python's http.server) + panel.html
   gateway.py    OpenClaw gateway client (WebSocket RPC) for tokens, automations, sessions and logs
 skills/         what your agent learns: PC control, modes, personalization, reminders
