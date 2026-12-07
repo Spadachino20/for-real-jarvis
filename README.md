@@ -101,6 +101,7 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 The installer finds your agent, sets up Python and the voice, copies 4 skills into your agent
 (`jarvis-pc`, `jarvis-modes`, `jarvis-personalize`, `jarvis-reminders`) and puts a **JARVIS** shortcut with the
 orb on your desktop. It asks before changing anything in your agent's config, and you can run it again any time.
+No torch: the libraries are ~160 MB, plus the voice (~120 MB) and Whisper the first time he listens.
 
 ## First steps
 
@@ -259,7 +260,7 @@ you visit can press them.
 | `clap_mode` / `horns_mode` | `""` / `juego` | the mode two claps / the 🤘 gesture start |
 | `gestures` | `false` | webcam hand gestures, trained on your own hands (see below) |
 | `fast_wake` / `wake_threshold` | `true` / `0.5` | beep ~0.2 s after "Hey Jarvis" (openWakeWord) instead of after the transcription |
-| `whisper_model` | `"small"` | **On a laptop:** `"base"` (~120 MB, ~0.7 s per phrase) instead of `"small"` (~260 MB, ~1.9 s). On the CPU, Whisper runs without torch (~270 MB less); `"stt": "parakeet"` is ~10x faster but takes ~850 MB |
+| `whisper_model` | `"small"` | **On a laptop:** `"base"` (~120 MB, ~0.7 s per phrase) instead of `"small"` (~260 MB, ~1.9 s). Whisper and Parakeet run without torch (CPU or NVIDIA); `"stt": "parakeet"` is ~10x faster but takes ~850 MB |
 
 ### Hand gestures (webcam)
 
@@ -302,6 +303,8 @@ jarvis/
   gateway.py    OpenClaw gateway client (WebSocket RPC) for tokens, automations, sessions and logs
 skills/         what your agent learns: PC control, modes, personalization, reminders
 install.ps1     the one-step installer
+requirements*.txt  what pip installs: requirements.txt, then requirements-nodeps.txt with --no-deps (keeps torch out);
+                   requirements-torch.txt is optional and not needed
 ```
 
 ## License

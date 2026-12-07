@@ -7,7 +7,7 @@ param(
     [ValidateSet("", "openclaw", "hermes")][string]$Which = "",     # which one, if you have both
     [ValidateSet("", "openclaw", "claude")][string]$Brain = "",     # a separate JARVIS thinks with: a second OpenClaw agent, or Claude Code
     [ValidateSet("", "en", "es")][string]$Lang = "",
-    [string]$Extras = "",                          # "parakeet,openmic"
+    [string]$Extras = "",                          # "parakeet,openmic" (and "torch", not needed: see requirements-torch.txt)
     [switch]$NoAutostart,                          # don't start JARVIS with Windows
     [switch]$NoShortcuts                           # nothing on the desktop, doesn't start it
 )
@@ -117,16 +117,28 @@ else {
 }
 
 # 3. Libraries ------------------------------------------------------------------------------------
-Step "3/6  Libraries (the first time it downloads ~2 GB: speech recognition models)"
-Quiet { & $venvPy -c "import RealtimeSTT, faster_whisper, silero_vad, openwakeword, kokoro_onnx, sounddevice, pyaudio, httpx, websockets, psutil, PIL" }
+Step "3/6  Libraries (the first time it downloads ~160 MB, no torch)"
+# silero_vad is only looked for, never imported: it imports torch, and the ears only read its model file
+Quiet { & $venvPy -c "import importlib.util as u, sys, RealtimeSTT, faster_whisper, openwakeword, kokoro_onnx, sounddevice, pyaudio, httpx, websockets, psutil, PIL, webrtcvad, halo, soundfile; sys.exit(u.find_spec('silero_vad') is None)" }
 if ($LASTEXITCODE -eq 0) { Say "Already installed." }
 else {
     Quiet { & $venvPy -m ensurepip --upgrade } | Out-Null
     $ErrorActionPreference = "Continue"  # pip warns on stderr
     & $venvPy -m pip install --upgrade pip --quiet
     & $venvPy -m pip install -r requirements.txt
+    # RealtimeSTT and silero-vad list torch, which JARVIS doesn't use (jarvis/lean.py): without their dependencies, already above
+    if ($LASTEXITCODE -eq 0) { & $venvPy -m pip install --no-deps -r requirements-nodeps.txt }
     $ErrorActionPreference = "Stop"
     if ($LASTEXITCODE -ne 0) { Write-Host "  pip failed: see the error above." -ForegroundColor Red; exit 1 }
+}
+if (($Extras -split "[, ]+") -contains "torch") {
+    $ErrorActionPreference = "Continue"
+    & $venvPy -m pip install --quiet -r requirements-torch.txt
+    if ($LASTEXITCODE -eq 0) { Say "torch installed (optional: JARVIS runs the same without it)." } else { Say "torch didn't install; JARVIS doesn't need it." }
+    $ErrorActionPreference = "Stop"
+} else {
+    Quiet { & $venvPy -c "import importlib.util as u, sys; sys.exit(u.find_spec('torch') is None)" }
+    if ($LASTEXITCODE -eq 0) { Say "torch is here from an older install; JARVIS no longer needs it. To free ~500 MB:  .venv\Scripts\python.exe -m pip uninstall -y torch torchaudio" }
 }
 
 # 4. Local voice (Kokoro) -------------------------------------------------------------------------

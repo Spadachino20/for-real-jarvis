@@ -101,6 +101,7 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 El instalador encuentra tu agente, prepara Python y la voz, copia 4 skills a tu agente
 (`jarvis-pc`, `jarvis-modes`, `jarvis-personalize`, `jarvis-reminders`) y pone un acceso directo **JARVIS** con el
 orbe en tu escritorio. Pregunta antes de cambiar algo en la configuración de tu agente, y lo podés volver a correr cuando quieras.
+Sin torch: las librerías pesan ~160 MB, más la voz (~120 MB) y Whisper la primera vez que escucha.
 
 ## Primeros pasos
 
@@ -240,7 +241,7 @@ el [README en inglés](README.md#settings); las más usadas:
 | `interruptible` | `true` | ponelo en `false` si usás parlantes en vez de auriculares |
 | `alerts` / `welcome_back` | `true` | alertas de la PC en voz alta / "bienvenido de vuelta" tras 10 min fuera |
 | `open_mic` | `false` | sin palabra de activación: solo órdenes que él puede hacer ("abrí Forza") y seguimientos de lo que acaba de decir |
-| `whisper_model` | `"small"` | **En una laptop:** `"base"` (~120 MB, ~0,7 s por frase) en vez de `"small"` (~260 MB, ~1,9 s) |
+| `whisper_model` | `"small"` | **En una laptop:** `"base"` (~120 MB, ~0,7 s por frase) en vez de `"small"` (~260 MB, ~1,9 s). Whisper y Parakeet andan sin torch (CPU o NVIDIA) |
 
 ### Gestos con la mano (webcam)
 
@@ -283,6 +284,8 @@ jarvis/
   gateway.py    cliente del gateway de OpenClaw (RPC por WebSocket) para tokens, automatizaciones, sesiones y logs
 skills/         lo que aprende tu agente: control de la PC, modos, personalización, recordatorios
 install.ps1     el instalador de un solo paso
+requirements*.txt  lo que instala pip: requirements.txt, después requirements-nodeps.txt con --no-deps (deja torch afuera);
+                   requirements-torch.txt es opcional y no hace falta
 ```
 
 ## Licencia

@@ -1,7 +1,8 @@
-# For Real J.A.R.V.I.S. - Python 3.12 on Windows 10/11
-silero-vad==6.2.3         # hears when you start and stop talking (RealtimeSTT doesn't bring it; without it the orb is deaf)
+# For Real J.A.R.V.I.S. - Python 3.12 on Windows 10/11. No torch: install.ps1 does it in two steps,
+#   pip install -r requirements.txt
+#   pip install --no-deps -r requirements-nodeps.txt     (RealtimeSTT and silero-vad, which list torch but don't need it here)
 openwakeword==0.6.0       # "Hey Jarvis" at once
-RealtimeSTT[faster-whisper]==1.1.2        # ears: Silero VAD + faster-whisper (pulls torch, ~2 GB the first time)
+faster-whisper==1.2.1     # ears: Whisper on CTranslate2 (CPU, or CUDA on an NVIDIA card), no torch
 kokoro-onnx==0.6.1        # local voice
 onnxruntime==1.31.1
 sounddevice==0.5.6
@@ -11,3 +12,11 @@ httpx==0.28.1             # talks to your agent
 websockets==16.0          # OpenClaw gateway (panel)
 psutil==7.2.2             # panel: CPU, RAM, disks
 pillow==13.0.0            # "look at my screen"
+# what RealtimeSTT needs, minus torch and torchaudio (jarvis/lean.py stands in for them)
+webrtcvad-wheels==2.0.14
+halo==0.0.31
+colorama==0.4.6
+scipy==1.17.1
+websocket-client==1.9.0
+soundfile==0.13.1
+packaging                 # silero-vad
