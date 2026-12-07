@@ -129,7 +129,20 @@ def app(with_voice: bool) -> None:
             if parts["ears"]:
                 parts["ears"].speak(text)
 
+    def timings(via: str, phrase: dict, t0: float, t1: float) -> None:
+        """One line per answer in the log; the panel's latency card reads it (panel.timings).
+        mic: you stopped talking -> the mic closed the phrase. understand: -> the text. agent: -> its first sentence.
+        tts: first sentence -> you hear it. speak: first sentence -> he's done. total: you stopped -> you hear him."""
+        ears, now = parts["ears"], time.time()
+        heard_at = getattr(ears, "first_audio_at", None) if via == "voice" else None
+        line = (f"understand {phrase.get('understand', 0.0):.2f}s | agent {t1 - t0:.2f}s | speak {now - t1:.2f}s"
+                + (f" | mic {phrase['mic']:.2f}s" if "mic" in phrase else "")
+                + (f" | tts {heard_at - t1:.2f}s" if heard_at and heard_at >= t1 else "")
+                + (f" | total {heard_at - phrase['voice_end']:.2f}s" if heard_at and "voice_end" in phrase else ""))
+        print(time.strftime("%H:%M:%S"), f"timings {via}: {line}")
+
     def think(text: str, voice: bool) -> None:
+        phrase = dict(getattr(parts["ears"], "last_turn", {})) if voice and parts["ears"] else {}  # this phrase's, before the next one
         with turn:
             orb.set_state("thinking")
             while parts["brain"] is None:
@@ -138,9 +151,14 @@ def app(with_voice: bool) -> None:
             from .house import move_reply
             from .panel import show_reply, background_reply, message_reply, metrics_reply, mode_reply, open_reply, remember, where_reply
             spoken = "en" if voice and settings.load()["speak_english"] else lang  # local replies in the language he speaks
+            from . import copilot
+            if copilot.active():  # typed in the orb's chat while it watches
+                copilot.ask(text)
+                orb.set_state("idle")
+                return
             if not (reply := where_reply(text, spoken)):
                 remember(text)
-            if reply or (reply := quick_reply(text, spoken) or move_reply(text, spoken) or mode_reply(text, spoken) or open_reply(text, spoken) or metrics_reply(text, spoken) or message_reply(text, spoken) or show_reply(text, spoken, said) or background_reply(text, spoken, finished)):  # modes run here, not through the agent: instant and reliable
+            if reply or (reply := copilot.reply(text, spoken, said, parts["ears"]) or quick_reply(text, spoken) or move_reply(text, spoken) or mode_reply(text, spoken) or open_reply(text, spoken) or metrics_reply(text, spoken) or message_reply(text, spoken) or show_reply(text, spoken, said) or background_reply(text, spoken, finished)):  # modes run here, not through the agent: instant and reliable
                 orb.show("JARVIS", reply)
                 if voice and parts["ears"]:
                     parts["ears"].speak(reply)
@@ -182,9 +200,7 @@ def app(with_voice: bool) -> None:
                     parts["ears"].speak(reply)
                 else:
                     orb.set_state("idle")
-            heard = getattr(parts["ears"], "last_transcription", 0.0) if voice else 0.0
-            print(time.strftime("%H:%M:%S"), f"timings {'voice' if voice else 'chat'}: "
-                  f"understand {heard:.1f}s | agent {t1 - t0:.1f}s | speak {time.time() - t1:.1f}s")
+            timings("voice" if voice else "chat", phrase, t0, t1)
 
     def clapped() -> None:
         """Clap-clap (or snap-snap): straight into work mode, no agent in between."""
@@ -264,6 +280,7 @@ def app(with_voice: bool) -> None:
 
     def overheard(text: str, note: str) -> None:
         """Open mic, without his name: nothing is shown or said unless the agent takes it as his."""
+        phrase = dict(getattr(parts["ears"], "last_turn", {}))
         if parts["brain"] is None or not turn.acquire(blocking=False):
             return  # busy with something you did ask him
         try:
@@ -304,7 +321,7 @@ def app(with_voice: bool) -> None:
 
             parts["ears"].speak(first, then=the_rest())
             orb.show("JARVIS", " ".join([first, *rest]).strip())
-            print(time.strftime("%H:%M:%S"), f"timings voice: understand {parts['ears'].last_transcription:.1f}s | agent {t1 - t0:.1f}s | speak {time.time() - t1:.1f}s")
+            timings("voice", phrase, t0, t1)
         finally:
             parts["doing"] = ""
             turn.release()

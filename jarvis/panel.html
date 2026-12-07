@@ -263,6 +263,12 @@
   .dial b { font: 300 20px var(--mono); margin-top: -10px; } .dial span { position: absolute; bottom: 24%; font: 600 9.5px var(--display); letter-spacing: .2em; color: var(--soft); }
   .center { text-align: center; margin-top: 8px; }
   .readouts { display: grid; gap: 12px; }
+  /* Home, left column: a compact latency card and a short stability card, so both fit under the agent */
+  #hLatTotal b { font: 400 15px var(--mono); color: var(--cyan); letter-spacing: 0; }
+  .lat .meter { margin-bottom: 6px; } .lat .meter .row { font-size: 12px; margin-bottom: 3px; }
+  .short .label { margin-bottom: 6px; } .short .num { font-size: 20px; display: inline; margin-right: 6px; } .short .sub { font-size: 11.5px; display: inline; }
+  #hCrashes > div:first-child { gap: 6px 16px !important; } #hCrashes > div:first-child > div { white-space: nowrap; }
+  .col .readouts { gap: 8px; } .col .readouts .ro { padding-bottom: 7px; } .col .readouts .ro b { font-size: 21px; }
   .ro { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 0 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
   .ro:last-child { border-bottom: 0; padding-bottom: 0; }
   .ro span { font: 600 10.5px var(--display); letter-spacing: .22em; text-transform: uppercase; color: var(--cyan); }
@@ -303,12 +309,8 @@
           <div class="card"><div class="label"><span data-t="system">System</span><small id="hNow"></small></div>
             <div class="dials"><div class="dial" id="dCpu"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="42"/><circle class="tk" cx="50" cy="50" r="47"/><circle class="fg" cx="50" cy="50" r="42"/></svg><b>—</b><span>CPU</span></div><div class="dial" id="dRam"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="42"/><circle class="tk" cx="50" cy="50" r="47"/><circle class="fg" cx="50" cy="50" r="42"/></svg><b>—</b><span>RAM</span></div><div class="dial" id="dDisk"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="42"/><circle class="tk" cx="50" cy="50" r="47"/><circle class="fg" cx="50" cy="50" r="42"/></svg><b>—</b><span>C:</span></div></div>
             <div class="sub center" id="hPCsub"></div><div id="hPC" hidden></div></div>
-          <div class="card readouts">
-            <div class="ro"><span data-t="agent">Agent</span><b id="hAgent">—</b><small id="hModel"></small></div>
-            <div class="ro"><span data-t="reply">Reply time</span><b class="glow" id="hReply">—</b><small data-t="usual">usual, last 14</small></div>
-            <div class="ro"><span data-t="tokenstoday">Tokens today</span><b class="glow" id="hTokens">—</b><small id="hTokens30"></small></div>
-          </div>
-          <div class="card grow"><div class="label"><span data-t="stability">Stability</span><small data-t="30d">30 days</small></div><div id="hCrashes" class="empty">—</div></div>
+          <div class="card lat"><div class="label"><span data-t="latency">Voice latency</span><small id="hLatTotal"></small></div><div id="hLatency" class="empty">—</div></div>
+          <div class="card short grow"><div class="label"><span data-t="stability">Stability</span><small data-t="30d">30 days</small></div><div id="hCrashes" class="empty">—</div></div>
         </div>
         <div class="stage">
           <div class="reactor">
@@ -332,6 +334,11 @@
             <input class="field" name="when" required style="width:96px" data-ph="remwhen">
             <select class="field" name="repeat"><option value="" data-t="once"></option><option value="daily" data-t="daily"></option><option value="weekdays" data-t="weekdays"></option><option value="weekly" data-t="weekly"></option></select>
             <button class="btn main" data-t="add">Add</button></form><div id="hReminders" class="empty">—</div></div>
+          <div class="card readouts">
+            <div class="ro"><span data-t="agent">Agent</span><b id="hAgent">—</b><small id="hModel"></small></div>
+            <div class="ro"><span data-t="reply">Reply time</span><b class="glow" id="hReply">—</b><small data-t="usual">usual, last 14</small></div>
+            <div class="ro"><span data-t="tokenstoday">Tokens today</span><b class="glow" id="hTokens">—</b><small id="hTokens30"></small></div>
+          </div>
         </div>
         <div class="card dock"><div class="label"><span data-t="modes">Modes</span><small data-t="oneclick">one click</small></div>
           <div class="modes" id="homeModes"></div><div class="result" id="homeResult" hidden></div></div>
@@ -496,7 +503,9 @@ const T = {
     ramhint: "These codes usually point to the RAM. Next step: run MemTest86.", nothing: "Nothing playing", on: "on", muted: "muted",
     normal: "normal", empty: "Empty.", task: "Sent to JARVIS: answer him in the chat.", openagent: "Open your agent ↗",
     idle: "idle", listening: "listening", thinking: "thinking", speaking: "speaking", loading: "loading", "mic off": "mic off", orboff: "orb off",
-    playing: "playing", paused: "paused", stopped: "stopped", free: "free"},
+    playing: "playing", paused: "paused", stopped: "stopped", free: "free",
+    latency: "Voice latency", latencysub: "last 14", stmic: "Mic (end of phrase)", stunderstand: "Transcription", stagent: "Agent (1st sentence)",
+    sttts: "Voice (TTS)", lasttime: "last", slowest: "slowest", totalvoice: "from your last word to his first", nolatency: "Talk to him once and the stages show up here."},
   es: {home: "Inicio", chat: "Chat", modes: "Modos", tokens: "Tokens", automations: "Automatizaciones", sessions: "Sesiones", logs: "Registros", graph: "Grafo",
     onlyhere: "Solo desde esta PC", personalize: "Personalizar JARVIS", newmode: "Crear un modo", agent: "Agente", reply: "Respuesta",
     usual: "lo normal, últimas 14", tokenstoday: "Tokens hoy", oneclick: "un clic", music: "Música", nextrem: "Próximos recordatorios",
@@ -530,7 +539,9 @@ const T = {
     ramhint: "Estos códigos suelen apuntar a la RAM. Próximo paso: pasar MemTest86.", nothing: "Nada sonando", on: "prendido", muted: "silenciado",
     normal: "normal", empty: "Vacío.", task: "Se lo mandé a JARVIS: contestale en el chat.", openagent: "Abrir tu agente ↗",
     idle: "en espera", listening: "escuchando", thinking: "pensando", speaking: "hablando", loading: "cargando", "mic off": "mic apagado", orboff: "orbe apagado",
-    playing: "sonando", paused: "en pausa", stopped: "detenida", free: "libres"},
+    playing: "sonando", paused: "en pausa", stopped: "detenida", free: "libres",
+    latency: "Latencia de voz", latencysub: "últimas 14", stmic: "Mic (fin de frase)", stunderstand: "Transcripción", stagent: "Agente (1ª frase)",
+    sttts: "Voz (TTS)", lasttime: "última", slowest: "la más lenta", totalvoice: "de tu última palabra a la primera de él", nolatency: "Hablale una vez y acá aparecen las etapas."},
 };
 const SHORT = "__SHORT__";  // your agent's name (data/identity.json)
 const t = k => String((T[LANG] || T.en)[k] ?? T.en[k] ?? k).replaceAll("JARVIS", SHORT);
@@ -915,7 +926,26 @@ drawStatus = function (d) {
   };
   dial("dCpu", p.cpu); dial("dRam", p.ram_pct); dial("dDisk", disk.pct, disk.letter);
   $("hNow").textContent = d.now || "";
+  drawLatency(Array.isArray(d.timings) ? d.timings : []);
 };
+
+// ---- voice latency per stage: mic -> transcription -> agent -> voice, from the orb's "timings" log lines
+function drawLatency(rows) {
+  const voice = rows.filter(x => x.via === "voice"), box = $("hLatency");
+  if (!voice.length) { box.className = "empty"; box.textContent = t("nolatency"); return; }
+  const stages = [["mic", "stmic"], ["understand", "stunderstand"], ["agent", "stagent"], ["tts", "sttts"]]
+    .map(([k, label]) => { const xs = voice.map(x => x[k]).filter(v => typeof v === "number");
+      return {label, n: xs.length, med: xs.length ? median(xs) : null, last: xs.length ? xs[xs.length - 1] : null}; })
+    .filter(s => s.n);
+  const sum = stages.reduce((a, s) => a + s.med, 0) || 1, slow = Math.max(...stages.map(s => s.med));
+  const totals = voice.map(x => x.total).filter(v => typeof v === "number");
+  const total = totals.length ? median(totals) : sum;
+  box.className = "";
+  const tot = $("hLatTotal"); tot.innerHTML = `<b>${total.toFixed(1)} s</b> · ${t("latencysub")}`; tot.title = t("totalvoice");  // you stop -> you hear him
+  box.innerHTML = ""
+    + stages.map(s => meter(esc(t(s.label)) + (s.med === slow && stages.length > 1 ? ` <span class="tag">${t("slowest")}</span>` : ""),
+        100 * s.med / sum, `${s.med.toFixed(2)} s · ${t("lasttime")} ${s.last.toFixed(2)} s`, true)).join("");
+}
 
 // ---- reminders from the panel: the same as saying "recordame…"
 document.querySelectorAll(".remform").forEach((f) => {

@@ -1,0 +1,29 @@
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  self-checks:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile every module
+        run: python -m compileall -q jarvis
+      - name: Brake (guard.py)
+        run: python -m jarvis.guard --check
+      - name: Reminders
+        run: python -m jarvis.reminders --check
+      - name: Who he thinks you're talking to (addressed.py)
+        run: python -m jarvis.addressed
+      - name: The exam (every self-check at once)
+        run: python -m jarvis.exam
