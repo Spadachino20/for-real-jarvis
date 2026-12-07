@@ -6,7 +6,7 @@ const T = {
   es: {
     password: "Contraseña", enter: "Entrar", wrong: "Contraseña incorrecta.", offline: "Sin conexión.",
     conversations: "Conversaciones", new: "Nueva conversación", speak: "Leer respuestas en voz alta", logout: "Salir",
-    write: "Escribile a JARVIS…", mic: "Hablar", send: "Enviar", brain: "Cambiar cerebro",
+    write: "Escribile a JARVIS…", mic: "Hablar", photo: "Foto (galería o cámara)", badPhoto: "No pude abrir esa foto. Probá con otra.", send: "Enviar", brain: "Cambiar cerebro",
     pc: "PC conectada", cloudOff: "Nube · PC apagada", cloudForced: "Solo nube (tocá para usar la PC)",
     main: "Principal (la del orbe)", untitled: "Conversación", thinking: "Pensando…", pcWorking: "Tu PC está en eso…",
     pcWaiting: "Pasándoselo a tu PC…", tagPc: "PC", tagCloud: "Nube", empty: "Decime, señor.",
@@ -18,7 +18,7 @@ const T = {
   en: {
     password: "Password", enter: "Enter", wrong: "Wrong password.", offline: "No connection.",
     conversations: "Conversations", new: "New conversation", speak: "Read answers aloud", logout: "Log out",
-    write: "Message JARVIS…", mic: "Talk", send: "Send", brain: "Switch brain",
+    write: "Message JARVIS…", mic: "Talk", photo: "Photo (gallery or camera)", badPhoto: "Couldn't open that photo. Try another one.", send: "Send", brain: "Switch brain",
     pc: "PC connected", cloudOff: "Cloud · PC off", cloudForced: "Cloud only (tap to use the PC)",
     main: "Main (the orb's)", untitled: "Conversation", thinking: "Thinking…", pcWorking: "Your PC is on it…",
     pcWaiting: "Handing it to your PC…", tagPc: "PC", tagCloud: "Cloud", empty: "At your service, sir.",
@@ -193,13 +193,16 @@ function addMessage(role, text, brain = "", cls = "") {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function send(text, voice = false) {
   text = text.trim();
-  if (!text || state.busy || !state.conv) return;
+  const image = state.photo;
+  if ((!text && !image) || state.busy || !state.conv) return;
   state.busy = true;
-  addMessage("user", text);
+  setPhoto(null);
+  const mine = addMessage("user", text);
+  if (image) { const img = new Image(); img.className = "photo"; img.src = image; mine.prepend(img); }
   const wait = addMessage("assistant", T.thinking, "", "waiting");
   orb("thinking");
   try {
-    let r = await api("send", { conversation: state.conv, text, voice, brain: state.forceCloud ? "cloud" : "auto" });
+    let r = await api("send", { conversation: state.conv, text, voice, brain: state.forceCloud ? "cloud" : "auto", ...(image ? { image } : {}) });
     if (!r.done) {
       wait.textContent = T.pcWaiting;
       const until = Date.now() + 11 * 60e3;
@@ -226,6 +229,38 @@ $("composer").onsubmit = (e) => { e.preventDefault(); const t = $("text").value;
 $("text").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && matchMedia("(pointer: fine)").matches) { e.preventDefault(); $("composer").requestSubmit(); } });
 const grow = () => { const t = $("text"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 140) + "px"; };
 $("text").addEventListener("input", grow);
+
+// ---------- photos: from the gallery or the camera (the iPhone asks which), shrunk to a light JPEG before it goes ----------
+function shrink(file, side = 1600, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const k = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);  // browsers turn it upright (EXIF) by themselves
+      const out = c.toDataURL("image/jpeg", quality);
+      resolve(out.length > 2_000_000 && side > 900 ? shrink(file, side * 0.7, 0.7) : out);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("photo")); };
+    img.src = url;
+  });
+}
+function setPhoto(dataUrl) {
+  state.photo = dataUrl;
+  $("photo-preview").hidden = !dataUrl;
+  $("photo-preview").querySelector("img").src = dataUrl || "";
+}
+$("photo").onclick = () => $("photo-file").click();
+$("photo-x").onclick = () => setPhoto(null);
+$("photo-file").onchange = async () => {
+  const file = $("photo-file").files[0];
+  $("photo-file").value = "";
+  if (!file) return;
+  try { setPhoto(await shrink(file)); $("text").focus(); }
+  catch { addMessage("assistant", T.badPhoto, "", "note"); }
+};
 
 // ---------- voice ----------
 function orb(mode) { $("orb").className = "orb " + (mode || ""); }
@@ -288,7 +323,7 @@ $("mic").onclick = () => {
   rec.onend = () => {
     $("mic").classList.remove("on"); orb(""); rec = null;
     const t = $("text").value;
-    if (t.trim()) { $("text").value = ""; grow(); send(t, true); }
+    if (t.trim()) { $("text").value = ""; grow(); send(t, true); }  // a photo waiting goes with what you said
   };
   rec.onerror = () => {};
   rec.start();

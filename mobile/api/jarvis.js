@@ -16,6 +16,9 @@ async function db(action, args = {}) {
   return r.json();
 }
 
+// the app sends one JPEG (mobile/app.js shrinks it to ~1600 px); Vercel takes at most 4.5 MB a request
+const photoOk = (img) => typeof img === "string" && img.length < 3_000_000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(img);
+
 function passwordOk(given) {
   const a = Buffer.from(String(given || "")), b = Buffer.from(env("APP_PASSWORD"));
   return b.length > 0 && a.length === b.length && timingSafeEqual(a, b);
@@ -85,6 +88,8 @@ function systemPrompt(name, lang, voice, notesText) {
     "Your identity, personality and everything you know about the user are in their notes below (their second brain). " +
       "Follow the personality described there for you, and use the notes whenever the user asks about themselves, their projects or plans. " +
       "If something isn't in the notes, say you don't know; never invent facts, prices or real-time data.",
+    "A user message starting with 📷 came with a photo. If the photo is attached, look at it to answer; if it isn't, " +
+      "say in one sentence you couldn't see it and ask them to send it again.",
     voice ? "This will be read aloud: answer in 1-2 short sentences, no lists, no markdown."
           : "Keep it short unless the question needs depth. Markdown is fine.",
     `Answer in the user's language${lang === "es" ? " (Spanish)" : ""}. Now: ${now}.`,
@@ -95,7 +100,8 @@ function systemPrompt(name, lang, voice, notesText) {
 async function gemini(system, history, useSearch = true, model = env("GEMINI_MODEL", "gemini-flash-latest"), json = false) {
   const body = {
     systemInstruction: { parts: [{ text: system }] },
-    contents: history.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+    contents: history.map((m) => ({ role: m.role === "assistant" ? "model" : "user",
+                                    parts: [{ text: m.content }, ...(m.image ? [{ inline_data: { mime_type: "image/jpeg", data: m.image } }] : [])] })),
     generationConfig: { temperature: json ? 0.9 : 0.7, maxOutputTokens: json ? 2048 : 1024,
                         ...(json ? { responseMimeType: "application/json" } : {}) },
   };
@@ -116,6 +122,9 @@ async function gemini(system, history, useSearch = true, model = env("GEMINI_MOD
 
 const GROQ_MODELS = () => env("GROQ_MODELS", "openai/gpt-oss-120b,qwen/qwen3.8-27b,llama-3.3-70b-versatile,openai/gpt-oss-20b,llama-3.1-8b-instant")
   .split(",").map((s) => s.trim()).filter(Boolean);
+// a photo needs a model that sees: Gemini first, then these on Groq (GROQ_VISION_MODELS in Vercel to change them)
+const GROQ_VISION = () => env("GROQ_VISION_MODELS", "meta-llama/llama-4-scout-17b-16e-instruct,meta-llama/llama-4-maverick-17b-128e-instruct")
+  .split(",").map((s) => s.trim()).filter(Boolean);
 const GROQ_NOTES_CHARS = 12000, GROQ_HISTORY_CHARS = 5000;  // ~5K tokens in, so a whole request fits the free 6-8K a minute
 const hasBrain = () => !!(env("GROQ_API_KEY") || env("GEMINI_API_KEY"));
 
@@ -124,7 +133,9 @@ async function groq(model, system, history, json) {
     method: "POST", headers: { Authorization: `Bearer ${env("GROQ_API_KEY")}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       model, temperature: json ? 0.9 : 0.7, max_tokens: json ? 2048 : 1024,
-      messages: [{ role: "system", content: system }, ...history.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }))],
+      messages: [{ role: "system", content: system }, ...history.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user",
+                                                                     content: m.image ? [{ type: "text", text: m.content },
+                                                                       { type: "image_url", image_url: { url: "data:image/jpeg;base64," + m.image } }] : m.content }))],
       ...(json ? { response_format: { type: "json_object" } } : {}),
       ...(model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" } : {}),
     }),
@@ -153,9 +164,19 @@ function lastChars(history, max) {
 // Each Groq model has its own free quota, so when one runs out the next answers; Gemini (with Google search) is the last one.
 async function think(makeSystem, history, { json = false, query = "" } = {}) {
   let quota = false;
+  const photo = history.some((m) => m.image);
+  if (photo && env("GEMINI_API_KEY")) {
+    try {
+      const text = await gemini(makeSystem(await notes()), history, false);
+      if (text) return text;
+    } catch (e) {
+      console.error("cloud brain (photo):", e.message);
+      quota ||= !!e.quota;
+    }
+  }
   if (env("GROQ_API_KEY")) {
     const system = makeSystem(pickNotes(await noteList(), query, GROQ_NOTES_CHARS)), short = lastChars(history, GROQ_HISTORY_CHARS);
-    for (const model of GROQ_MODELS()) {
+    for (const model of photo ? GROQ_VISION() : GROQ_MODELS()) {
       try {
         const text = await groq(model, system, short, json);
         if (text) return text;
@@ -165,7 +186,7 @@ async function think(makeSystem, history, { json = false, query = "" } = {}) {
       }
     }
   }
-  if (env("GEMINI_API_KEY")) {
+  if (env("GEMINI_API_KEY") && !photo) {
     try {
       return await gemini(makeSystem(await notes()), history, !json, undefined, json);
     } catch (e) {
@@ -216,7 +237,7 @@ export function splitAction(reply) {
   return out;
 }
 
-async function cloudAnswer(conversation, voice, lang, note = "", siri = false) {
+async function cloudAnswer(conversation, voice, lang, note = "", siri = false, image = "") {
   const L = lines(lang);
   let reply;
   if (!hasBrain()) {
@@ -225,6 +246,8 @@ async function cloudAnswer(conversation, voice, lang, note = "", siri = false) {
     try {
       const history = (await db("messages", { conversation, limit: 24 })).filter((m) => m.content);
       while (history.length && history[0].role !== "user") history.shift();
+      const last = history.findLast((m) => m.role === "user");
+      if (image && last) last.image = image.split(",", 2)[1];  // the photo goes with the message it came with
       const query = history.filter((m) => m.role === "user").slice(-3).map((m) => m.content).join(" ");
       reply = await think((n) => systemPrompt(env("JARVIS_NAME", "JARVIS"), lang, voice, n) + (siri ? "\n" + phoneRules() : ""), history, { query }) || L.failed;
     } catch (e) {
@@ -313,15 +336,17 @@ export default async function handler(req, res) {
         return res.json(await db("delete", { conversation: b.conversation }));
 
       case "send": {  // a new message: to your PC if it's on, else to the pocket brain
-        const text = String(b.text || "").trim().slice(0, 8000);
-        if (!text || !b.conversation) return res.status(400).json({ error: "empty" });
+        const image = photoOk(b.image) ? b.image : "";  // a photo from the gallery or the camera, already shrunk by the app
+        let text = String(b.text || "").trim().slice(0, 8000);
+        if ((!text && !image) || !b.conversation) return res.status(400).json({ error: "empty" });
+        if (image) text = "📷 " + (text || (lang === "en" ? "Photo" : "Foto"));  // the chat keeps the mark, not the photo
         await db("say", { conversation: b.conversation, role: "user", content: text });
         const status = b.brain === "cloud" ? { pc_online: false } : await db("status");
         if (status.pc_online) {
-          const job = await db("enqueue", { conversation: b.conversation, text, voice: !!b.voice });
+          const job = await db("enqueue", { conversation: b.conversation, text, voice: !!b.voice, ...(image ? { args: { image } } : {}) });
           return res.json({ done: false, brain: "pc", job: job.id });
         }
-        return res.json(await cloudAnswer(b.conversation, !!b.voice, lang));
+        return res.json(await cloudAnswer(b.conversation, !!b.voice, lang, "", false, image));
       }
 
       // ---------- the PC tab ----------

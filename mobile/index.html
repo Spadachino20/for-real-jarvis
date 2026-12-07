@@ -44,7 +44,10 @@
       <section id="view-chat" class="view">
         <div id="stage"><canvas class="holo" width="520" height="520" aria-hidden="true"></canvas><p class="greet" data-t="empty"></p></div>
         <main id="chat" aria-live="polite"></main>
+        <div id="photo-preview" hidden><img alt=""><button type="button" id="photo-x" aria-label="x">✕</button></div>
         <form id="composer">
+          <button id="photo" type="button" class="icon round" data-aria="photo"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+          <input id="photo-file" type="file" accept="image/*" hidden>
           <button id="mic" type="button" class="icon round" data-aria="mic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
           <textarea id="text" rows="1" data-ph="write"></textarea>
           <button id="send" type="submit" class="icon round" data-aria="send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-6 16-3-7z"/><path d="m11 13 9-9"/></svg></button>
