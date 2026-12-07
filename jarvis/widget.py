@@ -20,11 +20,15 @@ SCREEN = DATA / "screen.jpg"  # written on every "look at my screen"
 SIZE = 128  # canvas; with the voice the rings open up to ~63 px of radius
 TEXT = {
     "en": {"mute": "Mute microphone", "unmute": "Unmute microphone", "voice": "Voice", "english": "Speak answers in English",
-           "panel": "Open panel", "hat": "Christmas hat", "quit": "Quit", "no_panel": "The panel didn't start: port 18790 is busy (see data/jarvis.log).",
+           "panel": "Open panel", "hat": "Christmas hat", "gemini": "Gemini key (copilot)…",
+           "gemini_ask": "Paste your free Gemini key\n(aistudio.google.com/apikey).\nIt stays on this PC. Then say: Jarvis, watch my screen with me.",
+           "gemini_ok": "Saved. Say \"Jarvis, watch my screen with me\" and I'll copilot you.", "quit": "Quit", "no_panel": "The panel didn't start: port 18790 is busy (see data/jarvis.log).",
            "eleven": "ElevenLabs voice…", "eleven_ask": "Paste your ElevenLabs API key\n(free at elevenlabs.io → Developers → API Keys).\nIt stays on this PC.",
            "eleven_ok": "Done: I'm using ElevenLabs now. Pick another voice in Voice."},
     "es": {"mute": "Silenciar micrófono", "unmute": "Activar micrófono", "voice": "Voz", "english": "Contestar hablando en inglés",
-           "panel": "Abrir panel", "hat": "Gorro navideño", "quit": "Salir", "no_panel": "El panel no arrancó: el puerto 18790 está ocupado (ver data/jarvis.log).",
+           "panel": "Abrir panel", "hat": "Gorro navideño", "gemini": "Clave de Gemini (copiloto)…",
+           "gemini_ask": "Pegá tu clave gratis de Gemini\n(aistudio.google.com/apikey).\nQueda solo en esta PC. Después decí: Jarvis, acompañame.",
+           "gemini_ok": "Guardada. Decí \"Jarvis, acompañame\" y te acompaño mirando tu pantalla.", "quit": "Salir", "no_panel": "El panel no arrancó: el puerto 18790 está ocupado (ver data/jarvis.log).",
            "eleven": "Voz de ElevenLabs…", "eleven_ask": "Pegá tu clave de API de ElevenLabs\n(gratis en elevenlabs.io → Developers → API Keys).\nQueda solo en esta PC.",
            "eleven_ok": "Listo: ahora uso ElevenLabs. Podés elegir otra voz en Voz."},
 }
@@ -266,6 +270,7 @@ class Orb:
         if _christmas():  # only in season: Nov 25 .. Jan 6
             self.hat = tk.BooleanVar(value=HAT[0])
             self.menu.add_checkbutton(label=self.t["hat"], variable=self.hat, command=self._toggle_hat)
+        self.menu.add_command(label=self.t["gemini"], command=self._gemini)
         self.menu.add_command(label=self.t["panel"], command=self._open_panel)
         self.menu.add_command(label=self.t["quit"], command=self.on_quit)
 
@@ -387,6 +392,14 @@ class Orb:
             if not problem:
                 on_voice("elevenlabs:Daniel")  # saves it and plays a sample
         threading.Thread(target=check, daemon=True).start()
+
+    def _gemini(self) -> None:
+        """Paste your free Gemini key for the copilot (copilot.py): saved in data/gemini.key."""
+        from tkinter import simpledialog
+        from .copilot import set_key
+        if key := simpledialog.askstring("Gemini", self.t["gemini_ask"], show="*", parent=self.root):
+            set_key(key)
+            self.show("JARVIS", self.t["gemini_ok"])
 
     def _open_panel(self) -> None:
         import webbrowser

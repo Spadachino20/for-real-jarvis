@@ -30,6 +30,10 @@ Tu agente conserva su cerebro, su memoria, sus herramientas y sus canales (Whats
 - 🟦 **Un orbe** que flota sobre tu pantalla y muestra qué está haciendo JARVIS (escuchando, pensando, hablando).
 - 🎙️ **Una voz**: decí *"Hey Jarvis"* (o apretá **Ctrl+Shift+J**), hablale, y cortalo con *"pará"*.
 - 👀 **"Mirá mi pantalla"**: ve lo que vos ves, solo cuando se lo pedís (el orbe destella en blanco cada vez que mira).
+- 🎮 **Modo copiloto** *(nuevo)*: *"Jarvis, acompañame"* y mira tu pantalla **en vivo** mientras jugás o trabajás,
+  te va guiando y te avisa sin que le preguntes. Misma voz, misma memoria: el truco que te enseñó hoy
+  se lo acuerda la semana que viene. Decí *"dejá de acompañarme"* y vuelve a lo normal.
+- 🎄 **Un gorrito navideño** para el orbe en diciembre (opcional, `christmas_hat`).
 - 🔔 **Habla primero**: te avisa cuando la RAM, un disco o la batería están en problemas, y te da la bienvenida cuando
   volvés a sentarte (la hora, en qué estabas, tu próximo recordatorio).
 - 🧭 **"¿En qué estábamos?"**: te devuelve a la ventana donde estabas y te recuerda qué le habías pedido.
@@ -48,6 +52,7 @@ Viene como un **esqueleto**: sin modos, sin personalidad, nada de nadie. JARVIS 
 | Un cerebro | **OpenClaw** (recomendado: el panel completo funciona), **Hermes Agent** o **Claude Code** |
 | Python 3.12 | el instalador ofrece instalarlo |
 | Un micrófono | con auriculares anda mejor (no se escucha a sí mismo) |
+| Una clave de Gemini *(opcional)* | solo para el modo copiloto; gratis en [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
 
 ### ¿Todavía no tenés un agente?
 
@@ -191,6 +196,21 @@ JARVIS revisa la clave, la guarda solo en tu PC (`data/elevenlabs.key`), cambia 
 saluda. Elegí otra en clic derecho → **Voz**. Si la clave se agota o no hay internet, vuelve solo a la voz
 local. Para dejar de usarla, elegí una voz que no sea de ElevenLabs (o borrá el archivo).
 
+## Modo copiloto
+
+JARVIS mira tu pantalla **en vivo** (más o menos un cuadro por segundo) y te habla mientras jugás o trabajás:
+te explica qué pasa, contesta *"¿qué hago acá?"* y habla solo cuando algo importa.
+Por dentro usa Gemini Live de Google, pero sigue siendo **JARVIS**: su voz, cómo te llama, y todo lo que
+hablan queda en su memoria, así que el truco que te mostró hoy lo sigue sabiendo la semana que viene.
+
+1. Sacá una clave gratis en [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+2. Clic derecho en el orbe → **Clave de Gemini (copiloto)…** y pegala (queda en `data/`, nunca se sube).
+3. Decí *"Jarvis, acompañame"* (o *"modo copiloto"*).
+
+Apagalo con *"dejá de acompañarme"*, *"ya no es necesario que me acompañes"* o *"desactivá el modo copiloto"*;
+también se apaga solo tras 10 minutos de pantalla quieta. El plan gratis alcanza para sesiones normales;
+Gemini gratis puede usar lo que ve para mejorar sus modelos, así que no lo dejes prendido sobre cosas privadas.
+
 ## Qué le podés decir
 
 | | |
@@ -213,6 +233,8 @@ local. Para dejar de usarla, elegí una voz que no sea de ElevenLabs (o borrá e
 | "Decile a Ana que llego tarde" | WhatsApp a un contacto de `whatsapp_contacts`, después de que digas que sí |
 | "Investigá X en segundo plano" / "…y avisame cuando termines" | trabaja en otra sesión y te avisa cuando está listo |
 | "Pará" / "Jarvis, …" mientras habla | lo corta |
+| "Acompañame" / "Modo copiloto" | modo copiloto: mira en vivo y te va guiando |
+| "Dejá de acompañarme" / "Desactivá el modo copiloto" | vuelve a lo normal |
 
 ## El panel
 
@@ -241,6 +263,12 @@ el [README en inglés](README.md#settings); las más usadas:
 | `alerts` / `welcome_back` | `true` | alertas de la PC en voz alta / "bienvenido de vuelta" tras 10 min fuera |
 | `open_mic` | `false` | sin palabra de activación: solo órdenes que él puede hacer ("abrí Forza") y seguimientos de lo que acaba de decir |
 | `whisper_model` | `"small"` | **En una laptop:** `"base"` (~120 MB, ~0,7 s por frase) en vez de `"small"` (~260 MB, ~1,9 s) |
+| `onset_min_rms` | `0.012` | qué tan fuerte tiene que empezar "Jarvis" para el bip rápido; subilo si el ruido lo despierta |
+| `copilot_voice` | `"jarvis"` | `"gemini"` usa la voz propia de Gemini: ~2 s más rápido, pero no es la de JARVIS |
+| `copilot_model` / `copilot_gemini_voice` | `"gemini-4-live"` / `"Charon"` | el modelo Live y su voz |
+| `copilot_idle_min` / `copilot_change` | `10` / `3.0` | minutos de pantalla quieta antes de apagarse / cuánto tiene que cambiar la pantalla para mandar un cuadro |
+| `copilot_duplex` | `false` | `true` deja el micrófono abierto mientras habla (solo con auriculares) |
+| `christmas_hat` | `true` | el orbe usa gorrito en diciembre |
 
 ### Gestos con la mano (webcam)
 
@@ -281,6 +309,7 @@ jarvis/
   widget.py     el orbe (tkinter)
   panel.py      el servidor del panel (http.server de Python) + panel.html
   gateway.py    cliente del gateway de OpenClaw (RPC por WebSocket) para tokens, automatizaciones, sesiones y logs
+  copilot.py    modo copiloto (Gemini Live por websocket: pantalla + micrófono entran, sale la voz de JARVIS)
 skills/         lo que aprende tu agente: control de la PC, modos, personalización, recordatorios
 install.ps1     el instalador de un solo paso
 ```
