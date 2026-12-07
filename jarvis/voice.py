@@ -165,9 +165,11 @@ def output() -> int | None:
     return index
 
 
-def _play(audio, sr: int) -> None:
+def _play(audio, sr: int, started: Callable[[], None] | None = None) -> None:
     with _audio_lock:
         sd.play(audio, sr, device=output(), latency="low" if len(audio) < sr // 4 else None)  # a beep: ~0.1 s sooner
+        if started:
+            started()  # latency: the moment you start hearing him
         t0, window = time.time(), sr // 20
         while sd.get_stream().active:  # instead of sd.wait(): feed the orb while it plays
             i = int((time.time() - t0) * sr)
@@ -287,7 +289,7 @@ def set_elevenlabs_key(key: str, voice_name: str = "Daniel") -> str | None:
     return None
 
 
-def _speak_elevenlabs(text: str, name: str) -> bool:
+def _speak_elevenlabs(text: str, name: str, started: Callable[[], None] | None = None) -> bool:
     """Streams the voice as it arrives (starts in ~0.5 s). False = couldn't: Kokoro speaks instead."""
     try:
         headers = _elevenlabs_headers(name)
@@ -306,6 +308,9 @@ def _speak_elevenlabs(text: str, name: str) -> bool:
                     chunk = rest + chunk
                     even = len(chunk) - len(chunk) % 2  # whole 16-bit samples
                     out.write(chunk[:even])
+                    if started:  # only the first chunk counts
+                        started()
+                        started = None
                     _mark("voice", np.frombuffer(chunk[:even], np.int16) / 32768)
                     rest = chunk[even:]
         return True
@@ -314,7 +319,8 @@ def _speak_elevenlabs(text: str, name: str) -> bool:
         return False
 
 
-def say(text: str) -> None:
+def say(text: str, started: Callable[[], None] | None = None) -> None:
+    """Speaks `text`. `started()` is called the moment the audio begins (for the latency panel)."""
     global _tts
     text = clean(text)
     if not text:
@@ -323,7 +329,7 @@ def say(text: str) -> None:
     voice = s["voice"]
     english = s["speak_english"] or s["language"] == "en"
     if voice.startswith("elevenlabs:"):
-        if _speak_elevenlabs(text, voice.split(":", 1)[1]):
+        if _speak_elevenlabs(text, voice.split(":", 1)[1], started):
             return
         voice = "bm_lewis" if english else "em_alex"
     with _tts_lock:
@@ -332,7 +338,20 @@ def say(text: str) -> None:
             _tts = Kokoro(str(settings.ROOT / "models/kokoro-v1.0.int8.onnx"), str(settings.ROOT / "models/voices-v1.0.bin"))
         audio, sr = _tts.create(text, voice=_style(voice), speed=SPEED, lang="en-gb" if english else "es")
     if not _cut.is_set():
-        _play(audio, sr)
+        _play(audio, sr, started)
+
+
+def voice_end(chunks: list[tuple[float, np.ndarray]], start: float, end: float) -> float | None:
+    """When you actually stopped talking: the last mic chunk of the phrase that was still loud (above 15 % of the
+    loudest one). The VAD closes the recording a bit after that; the gap is the "mic" stage of the latency panel."""
+    phrase = [(at, a) for at, a in chunks if start - 0.3 <= at <= end and a.size]
+    if not phrase:
+        return None
+    rms = [float(np.sqrt(np.mean(a.astype(np.float32) ** 2))) for _, a in phrase]
+    loud = max(rms)
+    if loud < 0.003:  # silence only: nothing to measure
+        return None
+    return next(at for (at, _), r in zip(reversed(phrase), reversed(rms)) if r >= 0.15 * loud)
 
 
 FILLERS = {
@@ -503,6 +522,9 @@ class Ears:
 
     def _audio(self, chunk) -> None:
         self._last_audio = time.time()
+        if self.mic_on:
+            from . import copilot
+            copilot.audio(chunk)  # watching your screen: your voice goes straight to Gemini (does nothing when off)
         audio = np.frombuffer(chunk, np.int16) / 32768
         _mark("mic", audio)
         self._ring.append((self._last_audio, audio.astype(np.float32)))
@@ -516,6 +538,23 @@ class Ears:
             self.claps.feed(audio)
         if self.mic_on and not self.speaking and not self.awake():
             self._spot(np.frombuffer(chunk, np.int16))
+            self._onset(audio)
+
+    def _onset(self, audio) -> None:
+        """A voice starts (louder than the room for ~60 ms): start reading for the name now. The recorder's own VAD
+        confirms it ~0.5 s later, and the beep came ~1 s after "Jarvis"; now it's ~0.3 s after you finish the word."""
+        if settings.load().get("stt") != "parakeet" or not settings.load().get("fast_wake", True):
+            return
+        rms = float(np.sqrt(np.mean(np.square(audio)))) if len(audio) else 0.0
+        floor = getattr(self, "_floor", 0.005)
+        loud = rms > max(settings.load().get("onset_min_rms", 0.012), floor * 3)
+        if not loud:
+            self._floor, self._loud = floor * 0.98 + rms * 0.02, 0  # the room's noise, slowly
+            return
+        self._loud = getattr(self, "_loud", 0) + 1
+        if self._loud == 2 and not getattr(self, "_scanning", False):
+            start = time.time() - 0.1
+            threading.Thread(target=self._hear_name, args=(start, True), daemon=True).start()
 
     def _spot(self, pcm: np.ndarray) -> None:
         """openWakeWord hears "(hey) Jarvis" while you're still talking: beep in ~0.2 s instead of after Whisper."""
@@ -551,6 +590,8 @@ class Ears:
 
     def _starts(self) -> None:
         self._rec_start = time.time()
+        if time.time() - getattr(self, "_fast_woke", 0) < 1.5:  # the onset already woke him: this is that phrase
+            self._woke_rec = self._rec_start
         if self.speaking and settings.load().get("barge_in"):
             threading.Thread(target=self._barge, args=(self._rec_start,), daemon=True).start()
         if (self.mic_on and not self.speaking and not self.awake() and settings.load().get("fast_wake", True)
@@ -573,17 +614,29 @@ class Ears:
         print(time.strftime("%H:%M:%S"), "cut off by your voice:", text[:60])
         self.on_barge()
 
-    def _hear_name(self, start: float) -> None:
+    def _hear_name(self, start: float, onset: bool = False) -> None:
         """"Jarvis" on its own (openWakeWord only knows "hey Jarvis"): Parakeet reads along while you're still talking
         (~0.13 s a look, first 1.8 s of each phrase, only asleep) and he beeps the moment the name is in it.
         A short phrase it can't make out gets the hinted Whisper (stt.says_name) at the first pause, once."""
         from . import stt
-        checked = False
-        while time.time() < start + 1.8 and self._rec_start == start and getattr(self, "_rec_end", 0) < start:
+        if getattr(self, "_scanning", False):
+            return  # the onset already started reading this phrase
+        self._scanning, checked = True, False
+        try:
+            self._read_name(start, onset, stt, checked)
+        finally:
+            self._scanning = False
+
+    def _read_name(self, start: float, onset: bool, stt, checked: bool) -> None:
+        def same_phrase() -> bool:
+            if onset:  # the recorder may not have opened yet: only "not finished since we started"
+                return getattr(self, "_rec_end", 0) < start or getattr(self, "_rec_start", 0) > getattr(self, "_rec_end", 0)
+            return self._rec_start == start and getattr(self, "_rec_end", 0) < start
+        while time.time() < start + 1.8 and same_phrase():
             if self.awake() or self.speaking:
                 return
             heard = [a for at, a in list(self._ring) if at > start - 0.5]  # the VAD opens a bit after you start
-            if heard and sum(map(len, heard)) > 6400:
+            if heard and sum(map(len, heard)) > 4800:
                 audio = np.concatenate(heard)
                 text = stt.engine().transcribe(np.concatenate([audio, np.zeros(3200, np.float32)]), retry=False).text
                 found = split_wake(text)[0]
@@ -592,14 +645,16 @@ class Ears:
                     checked = True
                     found = guess = stt.says_name(audio)
                 if found and not self.awake() and not self.speaking:
-                    self._fast_woke, self._woke_rec, self._woke_guess = time.time(), start, guess
+                    rec = getattr(self, "_rec_start", 0.0)  # the recorder's phrase, so the loop knows this is the one
+                    self._fast_woke, self._woke_rec, self._woke_guess = time.time(), rec if rec >= start - 0.6 else start, guess
                     print(time.strftime("%H:%M:%S"), f"name heard {time.time() - start:.2f}s into your phrase")
                     self._wake(True)
                     return
-            time.sleep(0.04)
+            time.sleep(0.01)
 
     def _stops(self) -> None:
         self._rec_end, self._ended_rec = time.time(), getattr(self, "_rec_start", 0.0)
+        self._voice_end = voice_end(list(self._ring), self._ended_rec, self._rec_end) or self._rec_end
         if self.awake():
             self.state("thinking")
 
@@ -635,6 +690,10 @@ class Ears:
 
     def speak(self, text: str, then=None) -> None:
         """Says `text`; `then` (the rest of the answer: sentences still arriving, or a function returning it) follows it."""
+        from . import copilot
+        if copilot.active() and not getattr(threading.current_thread(), "copilot", False):  # one voice: only the copilot's lines
+            self.state("idle")
+            return
         interruptible = settings.load()["interruptible"]
         self.state("speaking")
         _cut.clear()
@@ -642,9 +701,14 @@ class Ears:
         if not interruptible:
             self.mute(True)  # so he doesn't hear himself through the speakers
         last, self.said = text, [text]  # what he actually got to say (the fist cuts here)
+        self.first_audio_at = None  # latency: when the answer's first sound came out (fillers don't count)
+
+        def started() -> None:
+            if self.first_audio_at is None:
+                self.first_audio_at = time.time()
         self.recent = [(at, s) for at, s in getattr(self, "recent", []) if time.time() - at < 20] + [(time.time(), text)]  # echo check
         try:
-            say(text)
+            say(text, started)
             if callable(then):
                 then = [then()]
             for more in then or []:  # sentence by sentence, as the agent writes them
@@ -685,6 +749,10 @@ class Ears:
             try:
                 text = (self.rec.text() or "").strip()
                 self.last_transcription = time.time() - getattr(self, "_rec_end", time.time())
+                end = getattr(self, "_rec_end", time.time())
+                # latency of this phrase, kept apart: the next phrase can arrive while the agent still thinks
+                self.last_turn = {"mic": max(0.0, end - getattr(self, "_voice_end", end)), "understand": self.last_transcription,
+                                  "voice_end": getattr(self, "_voice_end", end)}
             except Exception:  # noqa: BLE001 — the watchdog closed the old recorder
                 continue
             if len(text) < 2 and self.awake() and not self.during_his_voice() and settings.load().get("stt") == "parakeet":
@@ -713,6 +781,13 @@ class Ears:
             if not called and (len(text) < 2 or is_junk(text)):
                 if not self.speaking:  # _stops showed "thinking": there's nothing to think about
                     self.state("listening" if self.awake() else "idle")
+                continue
+            from . import copilot
+            if copilot.active():  # watching your screen: Gemini hears the mic itself; here only "stop" and "turn it off"
+                if is_stop(text):
+                    cut()
+                elif copilot.hear(text):
+                    print(time.strftime("%H:%M:%S"), "copilot turned off by:", text[:80])
                 continue
             open_mic = settings.load().get("open_mic") and not called and not self.during_his_voice()
             if open_mic and not (self.awake() and not self._asked):  # (awake after a bare "Jarvis": it's for him)
@@ -801,6 +876,8 @@ if __name__ == "__main__":  # self-test (no audio needed)
     said = ["Just a second, sir.", "I can't confirm it's on screen."]  # his own voice back through the mic vs. you over him
     assert echo_of("Just a second, sir.", said) and echo_of("I can't convert it's on screen.", said) and echo_of("sir", said)
     assert not echo_of("Jarvis, abrí Chrome", said) and not echo_of("Perdón que te corte, abrí Chrome", said)
+    voiced = [(10 + i * 0.032, np.full(512, 0.2 if i < 20 else 0.001, np.float32)) for i in range(35)]  # talk, then quiet
+    assert abs(voice_end(voiced, 10, 12) - (10 + 19 * 0.032)) < 1e-6 and voice_end(voiced, 20, 21) is None
     tone = 0.1 * np.sin(np.arange(8000) / 5).astype(np.float32)
     assert _paused(np.concatenate([tone, np.zeros(3200, np.float32)])) and not _paused(tone) and not _paused(np.zeros(9000, np.float32))
     print("voice ok; microphones:", ascii([n for _, n in microphones()]))
