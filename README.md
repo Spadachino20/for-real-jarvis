@@ -41,6 +41,7 @@ Your agent keeps its brain, memory, tools and channels (WhatsApp, Telegram, Disc
 - ⚡ **Modes** you build *with* JARVIS: one phrase sets up your PC ("work mode", "let's play").
 - 🧠 **Personalization**: JARVIS interviews you and remembers what matters.
 - 📊 **A panel** (installable as an app): chat, modes, token usage, automations, sessions, PC and logs.
+- 📱 **On your phone** ([mobile/](mobile/README.md)): your real JARVIS while the PC is on, a pocket brain with your notes when it's off.
 
 It ships as a **skeleton**: no modes, no personality, nothing about anyone. JARVIS builds those with you.
 
