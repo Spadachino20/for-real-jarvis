@@ -1,8 +1,25 @@
-<p align="center"><img src="jarvis/static/orb-192.png" width="120" alt="The JARVIS orb"></p>
+<p align="center"><img src="docs/social-preview.png" width="820" alt="For Real J.A.R.V.I.S.: a voice, an orb and a control panel for your own AI agent"></p>
 
 <h1 align="center">For Real J.A.R.V.I.S.</h1>
 
 <p align="center"><b>The real JARVIS on your Windows desktop: a voice, an orb and a control panel for <i>your own</i> AI agent.</b></p>
+
+<p align="center">
+  <a href="https://github.com/Spadachino20/for-real-jarvis/stargazers"><img src="https://img.shields.io/github/stars/Spadachino20/for-real-jarvis?style=flat&color=38dcff" alt="Stars"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4?logo=windows" alt="Windows 10 | 11">
+  <img src="https://img.shields.io/badge/Python-3.12-3776ab?logo=python&logoColor=white" alt="Python 3.12">
+  <img src="https://img.shields.io/badge/brain-OpenClaw%20%7C%20Hermes%20%7C%20Claude%20Code-0b1622" alt="OpenClaw | Hermes | Claude Code">
+  <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-555" alt="License"></a>
+</p>
+
+<p align="center">
+  <b>English</b> · <a href="README.es.md">Español</a>
+</p>
+
+<p align="center"><i>Already have an agent? Send it one message:</i><br>
+<code>Install For Real J.A.R.V.I.S. for me: https://github.com/Spadachino20/for-real-jarvis — follow AGENT_SETUP.md.</code></p>
+
+<p align="center">⭐ If you'd like a JARVIS of your own, a star helps other people find it.</p>
 
 ---
 
