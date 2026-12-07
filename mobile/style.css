@@ -84,7 +84,12 @@ header::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px
 #text { flex: 1; resize: none; max-height: 140px; min-height: 44px; scrollbar-width: none; border-radius: 22px; padding: 11px 16px; line-height: 1.35;
   background: var(--surface2); border-color: var(--line2); }
 .round { width: 44px; height: 44px; border-radius: 50%; flex: none; color: var(--soft); }
-#mic { color: var(--cyan); }
+#mic, #photo { color: var(--cyan); }
+#photo { width: 36px; margin-right: -6px; }
+#photo-preview { position: relative; align-self: flex-start; margin: 0 12px 4px; }
+#photo-preview img { display: block; max-height: 90px; max-width: 160px; border-radius: 12px; border: 1px solid var(--line2); }
+#photo-x { position: absolute; top: -8px; right: -8px; width: 24px; height: 24px; border-radius: 50%; background: #000; border: 1px solid var(--line2); font-size: 12px; }
+.msg img.photo { display: block; max-width: 100%; max-height: 260px; border-radius: 12px; margin-bottom: 6px; }
 #send { background: var(--cyan); color: #001a22; box-shadow: 0 0 14px var(--glow); }
 #send:active { transform: scale(.94); }
 #app.typing #tabs { display: none; }  /* typing: the keyboard is enough, like WhatsApp */

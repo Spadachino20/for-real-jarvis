@@ -70,6 +70,16 @@ def prompt(job: dict, switched: bool = False) -> str:
     return TAGS["spoken" if job.get("voice") else "typed"] + (f"[{_flat(rules)}]\n" if rules else "") + earlier + job["text"]
 
 
+def with_photo(job: dict, text: str) -> list | None:
+    """A photo sent from the phone's gallery or camera (the app shrinks it to a JPEG): text + image, the same shape as
+    brain.with_screen, so every agent kind gets it the way it gets a screenshot."""
+    image = str((job.get("args") or {}).get("image") or "")
+    if not image.startswith("data:image/jpeg;base64,"):
+        return None
+    return [{"type": "text", "text": text + "\n(Attached: a photo the user just sent from their phone. Look at it to answer.)"},
+            {"type": "image_url", "image_url": {"url": image}}]
+
+
 def session_for(job: dict, kind: str) -> str | None:
     """The phone's main conversation is your agent's main one (the orb's); each other one gets its own session."""
     from . import brain
@@ -87,7 +97,8 @@ def answer(job: dict, switched: bool = False) -> tuple[bool, str]:
         brain.restart()
         return False, "agent down"
     try:
-        reply = brain.ask(brain.with_screen(prompt(job, switched)), session=session_for(job, kind))
+        text = prompt(job, switched)
+        reply = brain.ask(with_photo(job, text) or brain.with_screen(text), session=session_for(job, kind))
     except Exception as e:  # noqa: BLE001
         print(time.strftime("%H:%M:%S"), "phone: the agent didn't answer:", type(e).__name__, str(e)[:200])
         return False, f"{type(e).__name__}"
@@ -342,6 +353,9 @@ def _check() -> None:
     s = prompt(other, switched=True)
     assert "switched" in s and "borrá (todo)" in s and guard.plain(s) == "sí" and guard.says_yes(guard.plain(s))
     assert guard.plain(p) == "abrí spotify"
+    assert with_photo(job, "hola") is None
+    photo = with_photo({**job, "args": {"image": "data:image/jpeg;base64,AAAA"}}, "📷 ¿qué es esto?")
+    assert photo[0]["text"].startswith("📷 ¿qué es esto?") and photo[1]["image_url"]["url"].endswith("AAAA")
     siri = prompt({**job, "args": {"rules": "PHONE ACTIONS: end with <<PHONE {json}>>"}})
     assert "<<PHONE {json}>>" in siri and guard.plain(siri) == "abrí spotify"  # Siri's rules never hide your words from the brake
     print("phone ok; linked:", linked())
