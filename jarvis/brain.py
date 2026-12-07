@@ -125,6 +125,7 @@ class ClaudeCLI:
         self.last = ""  # his last answer: what your "yes" answers to (guard.py)
         self.handoff: str | None = None  # what you were just talking about in the other house (house.py)
         self.log: list[str] = []  # what was said here, handed back when he moves home
+        self.holder = ""  # the thread answering now: "phone-job" is your phone (jarvis/phone.py), alive, never "stuck"
 
     def _start(self):
         a = _agent()
@@ -186,10 +187,12 @@ class ClaudeCLI:
         if self.handoff:
             note, self.handoff = self.handoff, None
             content = note + "\n\n" + content if isinstance(content, str) else [{"type": "text", "text": note}] + content
-        if not self.lock.acquire(timeout=20):  # an old answer never finished (abandoned): kill it and go on
+        patient = "phone-job" in (self.holder, threading.current_thread().name)  # the orb and the phone take turns
+        if not self.lock.acquire(timeout=600 if patient else 20):  # an old answer never finished (abandoned): kill it and go on
             print(time.strftime("%H:%M:%S"), "light house: previous answer stuck, restarting claude")
             self.stop()
             self.lock.acquire(timeout=10)
+        self.holder = threading.current_thread().name
         try:
             if self.proc is None or self.proc.poll() is not None:
                 self._start()
@@ -234,6 +237,7 @@ class ClaudeCLI:
                 self.log.append(f"ST: {said}\nJARVIS: {self.last}")
                 _write_talk(spoken, self.last)
         finally:
+            self.holder = ""
             if self.lock.locked():
                 self.lock.release()
         if self.ctx > _agent().get("max_context", 90000):

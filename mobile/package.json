@@ -1,0 +1,6 @@
+{
+  "name": "jarvis-mobile",
+  "private": true,
+  "type": "module",
+  "description": "JARVIS on your phone: your real agent when the PC is on, a pocket brain when it's off"
+}

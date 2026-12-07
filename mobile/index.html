@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#010305">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>J.A.R.V.I.S.</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/orb-192.png?v=2">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/orb-180.png?v=2">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@300;400&display=swap">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <!-- password -->
+  <section id="login" class="screen" hidden>
+    <canvas class="holo" width="520" height="520" aria-hidden="true"></canvas>
+    <h1>J.A.R.V.I.S.</h1>
+    <form id="login-form">
+      <input id="password" type="password" autocomplete="current-password" data-ph="password" required>
+      <button type="submit" data-t="enter"></button>
+      <p id="login-error" class="error" hidden></p>
+    </form>
+  </section>
+
+  <!-- the app -->
+  <section id="app" class="screen" hidden>
+    <header>
+      <button id="menu" class="icon" data-aria="conversations"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+      <div class="who">
+        <div id="orb" hidden></div><!-- no longer drawn: it only carries the state (thinking, speaking...) for the hologram -->
+        <div>
+          <div id="name">JARVIS</div>
+          <button id="status" class="status" data-aria="brain"></button>
+        </div>
+      </div>
+      <button id="new" class="icon" data-aria="new"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    </header>
+
+    <div id="views">
+      <section id="view-chat" class="view">
+        <div id="stage"><canvas class="holo" width="520" height="520" aria-hidden="true"></canvas><p class="greet" data-t="empty"></p></div>
+        <main id="chat" aria-live="polite"></main>
+        <form id="composer">
+          <button id="mic" type="button" class="icon round" data-aria="mic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+          <textarea id="text" rows="1" data-ph="write"></textarea>
+          <button id="send" type="submit" class="icon round" data-aria="send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-6 16-3-7z"/><path d="m11 13 9-9"/></svg></button>
+        </form>
+      </section>
+
+      <section id="view-pc" class="view scroll" hidden>
+        <div class="card" id="pc-head"></div>
+        <div class="card" id="pc-music" hidden></div>
+        <div class="card"><h3 data-t="modes"></h3><div id="pc-modes" class="grid"></div><p id="pc-mode" class="dim small"></p></div>
+        <div class="card"><h3 data-t="actions"></h3>
+          <div class="grid">
+            <button class="tile" data-button="screenshot"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><circle cx="12" cy="10" r="2.5"/></svg><span data-t="screen"></span></button>
+            <button class="tile" data-button="lock"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span data-t="lock"></span></button>
+            <button class="tile" data-button="volume" data-value="down"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 12h4"/></svg><span data-t="volDown"></span></button>
+            <button class="tile" data-button="volume" data-value="up"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 12h4M19 10v4"/></svg><span data-t="volUp"></span></button>
+            <button class="tile" data-button="volume" data-value="mute"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="m17 10 4 4M21 10l-4 4"/></svg><span data-t="mute"></span></button>
+          </div>
+        </div>
+        <div class="card" id="pc-metrics"></div>
+      </section>
+
+      <section id="view-reminders" class="view scroll" hidden>
+        <form class="card" id="rem-form">
+          <h3 data-t="newReminder"></h3>
+          <input id="rem-text" maxlength="300" required data-ph="remWhat">
+          <div class="row">
+            <input id="rem-when" type="datetime-local" required>
+            <select id="rem-repeat">
+              <option value="" data-t="once"></option><option value="daily" data-t="daily"></option>
+              <option value="weekdays" data-t="weekdays"></option><option value="weekly" data-t="weekly"></option>
+            </select>
+          </div>
+          <button class="wide" type="submit" data-t="save"></button>
+          <p class="dim small" data-t="remHow"></p>
+        </form>
+        <div class="card"><h3 data-t="upcoming"></h3><ul id="rem-list" class="list"></ul></div>
+      </section>
+
+      <section id="view-notes" class="view scroll" hidden>
+        <div class="row sticky"><input id="notes-search" type="search" data-ph="search"><button id="note-new" class="icon round" data-aria="quickNote"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/></svg></button></div>
+        <form class="card" id="note-form" hidden>
+          <h3 data-t="quickNote"></h3>
+          <input id="note-title" maxlength="80" data-ph="noteTitle">
+          <textarea id="note-text" rows="4" required data-ph="noteText"></textarea>
+          <button class="wide" type="submit" data-t="saveNote"></button>
+          <p class="dim small" data-t="noteHow"></p>
+        </form>
+        <div id="notes-list"></div>
+        <article id="note-view" class="card" hidden></article>
+      </section>
+
+      <section id="view-study" class="view scroll" hidden>
+        <div class="card">
+          <div class="row between"><h3 data-t="practice"></h3><span id="score" class="dim small"></span></div>
+          <div id="topics" class="chips"></div>
+          <div class="row">
+            <select id="level"><option value="easy" data-t="easy"></option><option value="medium" data-t="medium" selected></option><option value="hard" data-t="hard"></option></select>
+            <button id="quiz-new" class="wide" data-t="newQuestion"></button>
+          </div>
+          <button id="topics-refresh" class="link small" data-t="refreshTopics"></button>
+        </div>
+        <div id="quiz" class="card" hidden></div>
+      </section>
+    </div>
+
+    <nav id="tabs">
+      <button data-tab="chat" class="on"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span data-t="tabChat"></span></button>
+      <button data-tab="pc"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span data-t="tabPc"></span></button>
+      <button data-tab="reminders"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg><span data-t="tabReminders"></span></button>
+      <button data-tab="notes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7"/></svg><span data-t="tabNotes"></span></button>
+      <button data-tab="study"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".6"/></svg><span data-t="tabStudy"></span></button>
+    </nav>
+  </section>
+
+  <!-- conversations -->
+  <aside id="drawer" hidden>
+    <div class="drawer-head">
+      <h2 data-t="conversations"></h2>
+      <button id="close-drawer" class="icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <button id="new2" class="wide" data-t="new"></button>
+    <ul id="conversations"></ul>
+    <div class="drawer-foot">
+      <label><input id="speak" type="checkbox"> <span data-t="speak"></span></label>
+      <button id="logout" class="link" data-t="logout"></button>
+    </div>
+  </aside>
+
+  <!-- the HUD powering up (app.js boot) -->
+  <div id="boot" hidden aria-hidden="true">
+    <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i><i class="scan"></i>
+    <canvas class="holo" width="520" height="520" aria-hidden="true"></canvas><!-- the same hologram as the chat -->
+    <div id="boot-name" class="boot-name">JARVIS</div>
+    <ol id="boot-log"></ol>
+  </div>
+
+  <div id="modal" hidden><button id="modal-close" class="icon"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div id="modal-body"></div></div>
+
+  <script src="/app.js"></script>
+  <script src="/views.js"></script>
+  <script src="/holo.js"></script>
+</body>
+</html>
