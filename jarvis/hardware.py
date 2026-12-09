@@ -22,6 +22,14 @@ import re
 import threading
 import time
 
+if __name__ == "__main__" and not __package__:  # python jarvis/hardware.py "<words>": your agent, asking the running JARVIS
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from jarvis import hardware as _hw
+    print(_hw.cli(" ".join(sys.argv[1:])))
+    raise SystemExit(0)
+
 from . import settings
 
 _NUM = re.compile(r"-?\d+(?:[.,]\d+)?")
@@ -450,10 +458,3 @@ def reply(text: str, lang: str) -> str | None:
         return "Listo, señor." if es else "Done, sir."
     return None
 
-
-if __name__ == "__main__":  # python jarvis/hardware.py "ventiladores del gabinete al 40"
-    import sys
-    from pathlib import Path
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from jarvis import hardware as _hw
-    print(_hw.cli(" ".join(sys.argv[1:])))
