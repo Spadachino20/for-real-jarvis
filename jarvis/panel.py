@@ -482,6 +482,22 @@ HOLO_TASK = ("[HOLOGRAM TASK - in the background: he is doing something else and
              "the Toyota Corolla hologram is ready.\"), a blank line, and what you showed (model and author, or that you built it).]\n")
 
 
+def holo_workdir() -> str:
+    """A light folder for the hologram worker: only what modeling needs, so each step doesn't re-read his whole
+    workspace (that made a hologram cost ~250k tokens)."""
+    root = settings.ROOT
+    folder = settings.DATA / "holo" / "worker"
+    folder.mkdir(parents=True, exist_ok=True)
+    note = (f"You are JARVIS's hologram worker on Windows. JARVIS_HOME is {root}.\n"
+            f"First read {root / 'skills' / 'jarvis-holo' / 'SKILL.md'} and follow it ({{{{JARVIS_HOME}}}} there means {root}).\n"
+            f"Commands: powershell -NoProfile -File \"{root / 'skills' / 'jarvis-pc' / 'pc.ps1'}\" holo | holo-file | holo-snap.\n"
+            "Be brief: few steps, no exploring, no extra files. Address him as señor.\n")
+    md = folder / "CLAUDE.md"
+    if not md.exists() or md.read_text(encoding="utf-8") != note:
+        md.write_text(note, encoding="utf-8")
+    return str(folder)
+
+
 def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = None) -> str | None:
     """A hologram request. A real Sketchfab model is tried first, right here: found within a few seconds, the answer IS
     "here it is" (no "I'll let you know" first, which made him wait for both lines). Otherwise the agent models it in a
@@ -521,7 +537,7 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
                     first["found"] = False
                 decided.set()
             before, used = holo.newest(), {}
-            answer = brain.ask(HOLO_TASK.format(tried=tried) + text, timeout=1800, session=brain.side("holo"), usage=used, about=text)
+            answer = brain.ask(HOLO_TASK.format(tried=tried) + text, timeout=1800, session=brain.side("holo"), usage=used, about=text, workdir=holo_workdir())
             holo.spent(before, used)  # what it cost, always: on the hologram and under the answer
             cost = holo.tokens_line(used, es) or ("Tokens: el agente no los informó." if es else "Tokens: the agent didn't report them.")
             tell(answer.split("\n\n")[0].strip(), answer + "\n\n" + cost)
