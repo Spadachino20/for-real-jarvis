@@ -330,6 +330,47 @@ def act(data: dict) -> str | None:
     return "Unknown hardware action."
 
 
+# ---------- your agent asks through a file: only the JARVIS that runs can hold a fan (one that exits gives it back) ----------
+
+REQUEST, RESULT = settings.DATA / "hardware-request.json", settings.DATA / "hardware-result.json"
+
+
+def serve_requests() -> None:
+    """Runs inside JARVIS (started by the panel): does what `python jarvis/hardware.py "<words>"` asked."""
+    def loop() -> None:
+        while True:
+            time.sleep(0.5)
+            try:
+                if not REQUEST.exists():
+                    continue
+                ask = json.loads(REQUEST.read_text(encoding="utf-8"))
+                REQUEST.unlink(missing_ok=True)
+                text, lang = str(ask.get("text", ""))[:300], str(ask.get("lang") or settings.load()["language"])
+                answer = reply(text, lang) or ("No entendí qué cambiar." if lang == "es" else "I didn't get what to change.")
+                RESULT.write_text(json.dumps({"id": ask.get("id"), "answer": answer}, ensure_ascii=False), encoding="utf-8")
+            except Exception as e:  # noqa: BLE001
+                print("Hardware request:", e)
+    threading.Thread(target=loop, name="hardware-requests", daemon=True).start()
+
+
+def cli(words: str) -> str:
+    """For your agent: asks the running JARVIS, waits up to 15 s for its answer."""
+    rid = f"{time.time():.6f}"
+    RESULT.unlink(missing_ok=True)
+    REQUEST.write_text(json.dumps({"id": rid, "text": words}, ensure_ascii=False), encoding="utf-8")
+    for _ in range(30):
+        time.sleep(0.5)
+        try:
+            got = json.loads(RESULT.read_text(encoding="utf-8"))
+            if got.get("id") == rid:
+                RESULT.unlink(missing_ok=True)
+                return got["answer"]
+        except (OSError, ValueError):
+            pass
+    REQUEST.unlink(missing_ok=True)
+    return "JARVIS isn't running: open it first (the change has to live inside JARVIS)."
+
+
 # ---------- by voice: "¿qué temperatura tiene la CPU?", "poné las luces en rojo", "ventiladores al 50" ----------
 
 _PC = r"(?:pc|compu\w*|computadora|cpu|procesador|placa|computer|processor)"
@@ -341,7 +382,27 @@ _FAN_AUTO = re.compile(r"autom[aá]tic|\bauto\b|normal", re.I)
 _ES = {"Open OpenRGB with its SDK server on.": "abra OpenRGB con el servidor SDK prendido.",
        "Open LibreHardwareMonitor as administrator, with its web server on.": "abra LibreHardwareMonitor como administrador, con el servidor web prendido.",
        "That fan isn't in LibreHardwareMonitor's list.": "LibreHardwareMonitor no ve control de ventiladores."}
-_PCT = re.compile(r"(\d{1,3})\s*(?:%|por ?ciento|percent)?")
+_PCT = re.compile(r"(\d{1,3})\s*(?:%|por ?ciento|percent)")
+_AL = re.compile(r"\b(?:al|a|to|en)\s+(\d{1,3})\b")
+_WHICH = {"case": re.compile(r"gabinete|\bcase\b|\bcaja\b|chasis|frontal", re.I),
+          "cpu": re.compile(r"procesador|\bcpu\b|processor|disipador", re.I)}
+
+
+def _target(text: str) -> str | None:
+    """Which fan the words mean: "Fan #7", or the one whose fan_names label says gabinete / procesador. None = all."""
+    if m := re.search(r"fan\s*#?\s*(\d)", text, re.I):
+        name = f"Fan #{m.group(1)}"
+    else:
+        name = None
+    s = sensors()
+    for c in s.get("controls", []):
+        if name and c["name"].lower() == name.lower():
+            return c["id"]
+        if not name:
+            for rx in _WHICH.values():
+                if rx.search(text) and rx.search(c.get("label", "")):
+                    return c["id"]
+    return None
 COLORS = {"rojo": "ff0000", "red": "ff0000", "verde": "00ff00", "green": "00ff00", "azul": "0040ff", "blue": "0040ff",
           "blanco": "ffffff", "white": "ffffff", "amarillo": "ffcc00", "yellow": "ffcc00", "naranja": "ff6000", "orange": "ff6000",
           "violeta": "8a2be2", "morado": "8a2be2", "lila": "b57edc", "purple": "8a2be2", "rosa": "ff2a8a", "pink": "ff2a8a",
@@ -374,11 +435,12 @@ def reply(text: str, lang: str) -> str | None:
         if err:
             return ("No pude con las luces: " + _ES.get(err, err)) if es else "Couldn't change the lights: " + err
         return "Listo, señor." if es else "Done, sir."
-    if _FANS.search(text):
+    if _FANS.search(text) or re.search(r"\bfan\s*#?\s*\d", text, re.I):
+        which = _target(text) or "all"
         if _FAN_AUTO.search(text):
-            err = set_fan("all", "auto")
-        elif m := _PCT.search(text):
-            err = set_fan("all", m.group(1))
+            err = set_fan(which, "auto")
+        elif m := _PCT.search(text) or _AL.search(text):
+            err = set_fan(which, m.group(1))
         else:
             return None
         if err:
@@ -387,3 +449,11 @@ def reply(text: str, lang: str) -> str | None:
             return ("No pude con los ventiladores: " + _ES.get(err, err)) if es else "Couldn't change the fans: " + err
         return "Listo, señor." if es else "Done, sir."
     return None
+
+
+if __name__ == "__main__":  # python jarvis/hardware.py "ventiladores del gabinete al 40"
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from jarvis import hardware as _hw
+    print(_hw.cli(" ".join(sys.argv[1:])))

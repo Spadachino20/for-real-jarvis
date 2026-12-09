@@ -735,6 +735,7 @@ def start(orb: Callable[[], dict]) -> str | None:
     from . import hardware
     if hardware.HELD.exists():  # the last JARVIS died holding fans down: back to automatic
         _in_thread(hardware.release_all)
+    hardware.serve_requests()  # your agent's fan / RGB asks (python jarvis/hardware.py "<words>")
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code: int, body: bytes, ctype: str = "application/json; charset=utf-8", frame: str = "DENY") -> None:
@@ -822,7 +823,9 @@ def start(orb: Callable[[], dict]) -> str | None:
                         _cache.pop("chat", None)
                         return self._json({"ok": True, "error": None})
                     from .house import move_reply
-                    reply = (move_reply(text, lang) or mode_reply(text, lang) or show_reply(text, lang, lambda _s: None)) if text else None
+                    from . import hardware
+                    reply = (move_reply(text, lang) or mode_reply(text, lang) or hardware.reply(text, lang)
+                             or show_reply(text, lang, lambda _s: None)) if text else None
                     error = reply if reply else (send_chat(text) if text else "Empty message.")  # the reply shows as a toast
                 elif path == "/api/control":
                     error = control(str(data.get("action", "")), str(data.get("value", "")))

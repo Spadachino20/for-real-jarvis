@@ -26,6 +26,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "{{JARVIS_HOME}}\skills\jarv
 | "play music", "resume" / "pause" | `music play` / `music pause` (not a toggle: pause stays paused) |
 | "next" / "previous" / "what's playing?" | `music next` / `music previous` / `music status` |
 | "turn it up / down", "mute" | `volume up` / `volume down` (5 steps = 10 %; add a number for more), `volume mute` |
+| fans, RGB lights, PC temperatures ("case fans to 40", "RGB blue", "how hot is the CPU") | not pc.ps1: `"{{JARVIS_HOME}}\.venv\Scripts\python.exe" "{{JARVIS_HOME}}\jarvis\hardware.py" "<the user's words>"` (the running JARVIS applies it and keeps its safety limits; never drive LibreHardwareMonitor / OpenRGB yourself, a fan set from another process goes back to automatic when it exits) |
 | "find the file X" | `find X` → paths (Windows index, ~1 s); then `open <path>` |
 | "send me … on WhatsApp", "WhatsApp me a summary" | `whatsapp-me '<text>'` → to his own chat (needs OpenClaw on); `\n` for each new line, all the details he asked for |
 | "play X on YouTube Music", "put on a Christmas playlist in YouTube Music" | `ytmusic X` → finds a playlist and plays it in his installed YouTube Music app (never plain YouTube); a link works too |
