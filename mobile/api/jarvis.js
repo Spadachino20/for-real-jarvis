@@ -57,19 +57,21 @@ const isPersona = (n) => n.path.startsWith("_jarvis/");
 const PERSONA_ORDER = ["IDENTITY.md", "SOUL.md", "USER.md", "MEMORY.md"];
 const personaRank = (n) => { const i = PERSONA_ORDER.indexOf(n.path.slice(8)); return i < 0 ? 10 : i; };
 export function personaText(list, max = Infinity) {
-  const files = list.filter(isPersona).sort((a, b) => personaRank(a) - personaRank(b) || b.path.localeCompare(a.path));  // newest day first
-  const out = [];
-  let size = 0;
-  for (const n of files) {
-    const room = max - size;
-    if (room < 300) break;
-    const body = n.content.trim(), head = `=== ${n.path.slice(8)} ===\n`;
-    // MEMORY and the days keep their end (what's newest); IDENTITY/SOUL/USER their start
-    const t = head + (body.length + head.length <= room ? body : personaRank(n) >= 3 ? "…" + body.slice(-(room - head.length - 1)) : body.slice(0, room - head.length - 1) + "…");
-    out.push(t);
-    size += t.length + 2;
+  const files = list.filter(isPersona).filter((n) => personaRank(n) < 10 || /^_jarvis\/memory\/\d{4}-\d{2}-\d{2}\.md$/.test(n.path))
+    .sort((a, b) => personaRank(a) - personaRank(b) || b.path.localeCompare(a.path));  // newest day first
+  // every file gets a fair share of the room (the short ones whole), so a long SOUL doesn't push MEMORY out
+  const room = new Map();
+  let left = max, count = files.length;
+  for (const n of [...files].sort((a, b) => a.content.length - b.content.length)) {
+    const r = Math.max(0, Math.floor(left / count--));
+    room.set(n, Math.min(n.content.trim().length, r));
+    left -= room.get(n);
   }
-  return out.join("\n\n");
+  return files.filter((n) => room.get(n) >= 200).map((n) => {
+    const body = n.content.trim(), r = room.get(n);
+    // MEMORY and the days keep their end (what's newest); IDENTITY/SOUL/USER their start
+    return `=== ${n.path.slice(8)} ===\n` + (body.length <= r ? body : personaRank(n) >= 3 ? "…" + body.slice(-r) : body.slice(0, r) + "…");
+  }).join("\n\n");
 }
 const brain = (list, notesText, personaMax) => ({ persona: personaText(list, personaMax), notes: notesText });
 const notes = async () => { const list = await noteList(); return brain(list, list.filter((n) => !isPersona(n)).map(noteText).join("\n\n")); };
@@ -99,6 +101,15 @@ export function pickNotes(list, query, max) {
   return out.join("\n\n") + "\n\n(Only the notes most related to this are shown; there are more.)";
 }
 
+// Small models read "never invent" (in SOUL.md and the notes) as "never have tastes" and refused to pick a favorite car,
+// even after the user asked five times; this goes last in the prompt and again after the chat, where it weighs the most.
+export const TASTES =
+  "\"Never invent\" in your files is about FACTS (dates, prices, the state of things, what the user said). Your own tastes are not facts " +
+  "to look up: you have them, like the JARVIS on the PC does. Asked for your favorite car, film, song or anything, or for your opinion, " +
+  "choose one right away and say why in a sentence, in character (e.g. \"The Aston Martin DB5, señor: timeless, and it hides a few surprises.\" " +
+  "is the kind of answer, not that exact car). Never reply that you have no preferences, that it's not in your notes, or that rules forbid it. " +
+  "If earlier in this chat you refused to give a taste or opinion, that was a mistake: don't repeat it, just answer.";
+
 function systemPrompt(name, lang, voice, { persona = "", notes: notesText = "" } = {}) {
   const now = new Date().toLocaleString(lang === "en" ? "en-GB" : "es-BO", {
     timeZone: env("TIME_ZONE", "UTC"), dateStyle: "full", timeStyle: "short" });
@@ -121,9 +132,7 @@ function systemPrompt(name, lang, voice, { persona = "", notes: notesText = "" }
     `Answer in the user's language${lang === "es" ? " (Spanish)" : ""}. Now: ${now}.`,
     persona ? `\n# Who you are (your own files from the PC: identity, soul, what you know about the user, your memory)\n\n${persona}` : "",
     notesText ? `\n# The user's notes (their second brain)\n\n${notesText}` : "\n(The user has no notes yet.)",
-    // last, so it wins over "nunca invento" in SOUL: small models read that as "no tastes either"
-    "\n# Reminder\nAny 'never invent' rule in your files is about facts only. Favorites, tastes and opinions are yours to pick: " +
-      "when asked, choose one and say why, warmly and in character. Never answer 'I have no favorite' or 'it's not in my notes'.",
+    "\n# Remember\n\n" + TASTES,
   ].join("\n");
 }
 
@@ -157,19 +166,18 @@ const GROQ_MODELS = () => env("GROQ_MODELS", "openai/gpt-oss-120b,qwen/qwen3.8-2
 // Llama 4 Scout/Maverick, the old ones here, were shut down in 2026: every photo failed with "No pude pensar en la nube".
 const GROQ_VISION = () => env("GROQ_VISION_MODELS", "qwen/qwen3.8-27b")
   .split(",").map((s) => s.trim()).filter(Boolean);
-// ~6K tokens in, so a whole request fits the free 6-8K a minute. Persona gets the most: IDENTITY+SOUL alone are ~7K chars,
-// and at 6000 SOUL was cut and USER/MEMORY never reached the model (it answered as a cold generic assistant).
-const GROQ_PERSONA_CHARS = 12000, GROQ_NOTES_CHARS = 3500, GROQ_HISTORY_CHARS = 3000;
+const GROQ_PERSONA_CHARS = 9000, GROQ_NOTES_CHARS = 5000, GROQ_HISTORY_CHARS = 4000;  // ~5.5K tokens in, so a whole request fits the free 6-8K a minute
 const hasBrain = () => !!(env("GROQ_API_KEY") || env("GEMINI_API_KEY"));
 
-async function groq(model, system, history, json) {
+async function groq(model, system, history, json, tail = "") {
   const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST", headers: { Authorization: `Bearer ${env("GROQ_API_KEY")}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       model, temperature: json ? 0.9 : 0.7, max_tokens: json ? 2048 : 1024,
       messages: [{ role: "system", content: system }, ...history.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user",
                                                                      content: m.image ? [{ type: "text", text: m.content },
-                                                                       { type: "image_url", image_url: { url: "data:image/jpeg;base64," + m.image } }] : m.content }))],
+                                                                       { type: "image_url", image_url: { url: "data:image/jpeg;base64," + m.image } }] : m.content })),
+                 ...(tail ? [{ role: "system", content: tail }] : [])],
       ...(json ? { response_format: { type: "json_object" } } : {}),
       ...(model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" } : {}),
       ...(model.startsWith("qwen/") ? { reasoning_effort: "none" } : {}),  // Qwen's instruct mode: fast, no <think>
@@ -197,7 +205,7 @@ function lastChars(history, max) {
 }
 
 // Each Groq model has its own free quota, so when one runs out the next answers; Gemini (with Google search) is the last one.
-async function think(makeSystem, history, { json = false, query = "" } = {}) {
+async function think(makeSystem, history, { json = false, query = "", tail = "" } = {}) {
   let quota = false;
   const photo = history.some((m) => m.image);
   if (photo && env("GEMINI_API_KEY")) {
@@ -214,7 +222,7 @@ async function think(makeSystem, history, { json = false, query = "" } = {}) {
     const system = makeSystem(brain(list, pickNotes(list, query, GROQ_NOTES_CHARS), GROQ_PERSONA_CHARS)), short = lastChars(history, GROQ_HISTORY_CHARS);
     for (const model of photo ? GROQ_VISION() : GROQ_MODELS()) {
       try {
-        const text = await groq(model, system, short, json);
+        const text = await groq(model, system, short, json, tail);
         if (text) return text;
       } catch (e) {
         console.error("cloud brain:", e.message);
@@ -285,7 +293,7 @@ async function cloudAnswer(conversation, voice, lang, note = "", siri = false, i
       const last = history.findLast((m) => m.role === "user");
       if (image && last) last.image = image.split(",", 2)[1];  // the photo goes with the message it came with
       const query = history.filter((m) => m.role === "user").slice(-3).map((m) => m.content).join(" ");
-      reply = await think((n) => systemPrompt(env("JARVIS_NAME", "JARVIS"), lang, voice, n) + (siri ? "\n" + phoneRules() : ""), history, { query }) || L.failed;
+      reply = await think((n) => systemPrompt(env("JARVIS_NAME", "JARVIS"), lang, voice, n) + (siri ? "\n" + phoneRules() : ""), history, { query, tail: TASTES }) || L.failed;
     } catch (e) {
       console.error("cloud brain:", e.message);
       reply = e.quota ? L.quota : L.failed;
