@@ -446,6 +446,44 @@ def background_reply(text: str, lang: str, done: Callable[[str, str], None]) -> 
     return "Entendido, señor. Le aviso cuando termine." if es else "On it, sir. I'll let you know when it's done."
 
 
+# ---------- holograms: "haceme un holograma de un Corolla" -> modeled in the background, he says when it's ready ----------
+
+_HOLO = re.compile(r"holo?gram|proyecci[oó]n|(?:modelo|dibujo|gr[aá]fico|maqueta|render|model|drawing|chart)s? (?:en |in )?3\s?d\b|"
+                   r"\b3\s?d (?:model|drawing|chart|render)|\b(?:en|in) 3\s?d\b|tridimensional", re.I)
+_holo_bg = {"busy": False}
+announce: dict = {"done": None}  # the orb's "say this when you're free" (set by __main__), for requests typed in the panel
+
+HOLO_TASK = ("[HOLOGRAM TASK - in the background: he is doing something else and gets told when it's ready. Use your "
+             "jarvis-holo skill and go through ALL its steps in order until the Holo view really shows it and it looks "
+             "right: real model first (holo), check it's the right thing, else build it with the kit at its real size "
+             "(holo-file), fix any error the view reports. Then answer with ONE short sentence to be read aloud, in the "
+             "SAME language as his request (\"Listo, señor: el Toyota Corolla ya está en el holograma.\" / \"Done, sir: "
+             "the Toyota Corolla hologram is ready.\"), a blank line, and what you showed (model and author, or that you built it).]\n")
+
+
+def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = None) -> str | None:
+    """A hologram request: the agent models it in a side session (jarvis-holo skill) and the orb says when it's ready."""
+    if not _HOLO.search(text):
+        return None
+    es = lang == "es"
+    if _holo_bg["busy"]:
+        return "Todavía estoy modelando el anterior, señor." if es else "I'm still modeling the last one, sir."
+    _holo_bg["busy"] = True
+    tell = done or announce["done"] or (lambda _s, _f: None)
+
+    def work() -> None:
+        try:
+            answer = brain.ask(HOLO_TASK + text, timeout=900, session=brain.side("holo"))
+            tell(answer.split("\n\n")[0].strip(), answer)
+        except Exception as e:  # noqa: BLE001
+            tell(("No pude terminar el modelado: " if es else "I couldn't finish the model: ") + type(e).__name__, str(e)[:300])
+        finally:
+            _holo_bg["busy"] = False
+    _in_thread(work)
+    return ("Enseguida empiezo el modelado, señor. Le aviso cuando esté listo." if es
+            else "Starting the model now, sir. I'll let you know when it's ready.")
+
+
 # ---------- PC metrics out loud, and WhatsApp to your contacts (with a yes first) ----------
 
 _METRICS = re.compile(r"c[oó]mo (?:va|est[aá]) (?:la|mi) (?:pc|compu)|m[eé]tricas|how(?:'s| is) (?:my|the) pc|pc stats", re.I)
@@ -761,7 +799,8 @@ def look() -> str:
 OPENCLAW_ONLY = {"/api/tokens": ("tokens", 60, tokens),
                  "/api/sessions": ("sessions", 10, sessions), "/api/logs": ("logs", 4, logs)}
 THREE_FILES = {"/static/three/three-holo.js": "text/javascript; charset=utf-8", "/static/three/draco/draco_wasm_wrapper.js":
-               "text/javascript; charset=utf-8", "/static/three/draco/draco_decoder.wasm": "application/wasm"}
+               "text/javascript; charset=utf-8", "/static/three/draco/draco_decoder.wasm": "application/wasm",
+               "/static/holo-kit.js": "text/javascript; charset=utf-8"}
 ICONS = {"/static/orb-192.png": (192, False), "/static/orb-512.png": (512, False),
          "/static/orb-maskable.png": (512, True), "/static/orb.ico": (0, False), "/favicon.ico": (0, False)}
 
@@ -870,7 +909,8 @@ def start(orb: Callable[[], dict]) -> str | None:
                         _cache.pop("chat", None)
                         return self._json({"ok": True, "error": None})
                     from .house import move_reply
-                    reply = (move_reply(text, lang) or mode_reply(text, lang) or show_reply(text, lang, lambda _s: None)) if text else None
+                    reply = (move_reply(text, lang) or mode_reply(text, lang) or holo_reply(text, lang)
+                             or show_reply(text, lang, lambda _s: None)) if text else None
                     error = reply if reply else (send_chat(text) if text else "Empty message.")  # the reply shows as a toast
                 elif path == "/api/control":
                     error = control(str(data.get("action", "")), str(data.get("value", "")))

@@ -61,6 +61,7 @@
 </div>
 <script type="module">
 import * as THREE from "three";
+import * as KIT from "/static/holo-kit.js";
 const { OrbitControls, GLTFLoader, DRACOLoader, MeshoptDecoder } = THREE;
 
 const KEY = "__KEY__", ES = document.documentElement.lang === "es";
@@ -81,7 +82,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setClearColor(0x000000, 0);
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 200);
+const camera = new THREE.PerspectiveCamera(35, 1, 0.05, 100);
 const controls = new OrbitControls(camera, renderer.domElement);
 Object.assign(controls, {enableDamping: true, dampingFactor: 0.08, autoRotate: true, autoRotateSpeed: 1.1, minDistance: 0.6, maxDistance: 30});
 
@@ -131,7 +132,7 @@ function wire(color) {  // the outlines (sharp edges only), on top
     fragmentShader: SHADE + `void main() { float edge = revealed(); gl_FragColor = vec4(uColor * (1.1 + 2.0 * edge), (0.42 + 0.12 * scan() + edge) * uAlpha * mix(1.0, 0.45, uXray)); }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending});
 }
-const HIDE = new THREE.MeshBasicMaterial({colorWrite: false, side: THREE.DoubleSide});  // depth only: hides what's inside (off in X-ray)
+const HIDE = new THREE.MeshBasicMaterial({colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2});  // depth only: hides what's inside (off in X-ray)
 
 /* the pedestal: rings, ticks and a soft glow on the floor */
 const base = new THREE.Group(); scene.add(base);
@@ -199,8 +200,8 @@ function holoify(root) {
   return wrap;
 }
 const gltf = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath("/static/three/draco/")).setMeshoptDecoder(MeshoptDecoder);
-const kit = {  // helpers for scenes the agent writes (charts, labels)
-  color: COLOR,
+const kit = {  // helpers for scenes the agent writes (cars, smooth bodies, wheels, charts, labels): skills/jarvis-holo
+  color: COLOR, car: KIT.car, loft: KIT.loft, wheel: KIT.wheel, curve: KIT.curve,
   label(text, {size = 0.12, color} = {}) {
     const c = document.createElement("canvas"), g = c.getContext("2d"), px = 64;
     g.font = `600 ${px}px "Segoe UI", sans-serif`; c.width = Math.ceil(g.measureText(text).width) + 24; c.height = px + 24;
