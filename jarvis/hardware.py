@@ -27,6 +27,9 @@ from . import settings
 _NUM = re.compile(r"-?\d+(?:[.,]\d+)?")
 _CPU_HW = re.compile(r"ryzen|intel|core\(tm\)|\bcpu\b|threadripper|athlon|xeon", re.I)
 _CPU_TEMP = re.compile(r"tctl|tdie|package|cpu|core \(", re.I)
+_NOT_A_TEMP = re.compile(r"limit|resolution|warning|critical|threshold|\bdimm\b|\bspd\b", re.I)  # thresholds and RAM
+_GPU_HW = re.compile(r"radeon|geforce|nvidia|\barc\b|graphics", re.I)
+_BOARD_HW = re.compile(r"nuvoton|nct\d|ite |it\d{4}|fintek|super ?i/?o", re.I)
 
 _manual: dict[str, float] = {}       # LHM control id -> % JARVIS set
 _guard = {"thread": None, "note": "", "when": ""}
@@ -90,7 +93,7 @@ def parse(tree: dict) -> dict:
             value, top = _num(node.get("Value")), _num(node.get("Max"))
             if value is None:
                 return
-            if kind == "Temperature" and 0 < value < 150:  # 0 / 255 = an empty header on the board
+            if kind == "Temperature" and 10 <= value < 150 and not _NOT_A_TEMP.search(item["name"]):  # <10 / 255 = an empty probe
                 temps.append({**item, "c": round(value, 1), "max": round(top, 1) if top is not None else None})
             elif kind == "Fan" and value > 0:
                 fans.append({**item, "rpm": round(value)})
@@ -103,8 +106,18 @@ def parse(tree: dict) -> dict:
     walk(tree, [])
     cpu = [x for x in temps if _CPU_HW.search(x["hw"])]
     best = [x for x in cpu if _CPU_TEMP.search(x["name"])] or cpu or [x for x in temps if re.search(r"\bcpu\b", x["name"], re.I)]
-    return {"temps": temps, "fans": fans, "controls": controls,
-            "cpu_c": max((x["c"] for x in best), default=None)}
+    cpu_c = max((x["c"] for x in best), default=None)
+    # the four numbers that matter, for people (the full list stays behind "see all")
+    gpu = [x["c"] for x in temps if _GPU_HW.search(x["hw"]) and not _CPU_HW.search(x["hw"])]
+    disk = [x["c"] for x in temps if re.search(r"composite", x["name"], re.I)]
+    board = [x["c"] for x in temps if _BOARD_HW.search(x["hw"])]
+    summary = [{"key": k, "c": v} for k, v in (("cpu", cpu_c), ("gpu", max(gpu, default=None)),
+                                                 ("disk", max(disk, default=None)), ("board", max(board, default=None))) if v is not None]
+    # each control next to its fan's RPM ("Fan #2" with "Fan #2"); no RPM = nothing plugged into that header
+    rpm = {(f["hw"], f["name"]): f["rpm"] for f in fans}
+    for c in controls:
+        c["rpm"] = rpm.get((c["hw"], c["name"]))
+    return {"temps": temps, "fans": fans, "controls": controls, "cpu_c": cpu_c, "summary": summary}
 
 
 def sensors() -> dict:

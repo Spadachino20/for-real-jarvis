@@ -104,7 +104,7 @@
   .meter .row { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 5px; }
   .track { height: 6px; border-radius: 9px; background: #13233a; overflow: hidden; }
   .track i { display: block; height: 100%; border-radius: 9px; background: var(--cyan); transition: width .6s; }
-  #hwCpu b.high { color: var(--orange); } #hwCpu b.crit { color: var(--red); }
+  #hwCpu b.high, #hwTemps .num.high { color: var(--orange); } #hwCpu b.crit, #hwTemps .num.crit { color: var(--red); }
   .track i.high { background: var(--orange); } .track i.crit { background: var(--red); }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th { text-align: left; font: 600 11px "Segoe UI Semibold"; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); padding: 0 8px 8px 0; }
@@ -525,7 +525,7 @@ const T = {
     nofans: "LibreHardwareMonitor doesn't show any fan control on this board.", auto: "Auto", allauto: "All auto", apply: "Apply",
     byjarvis: "set by JARVIS", fanmin: "never below", fanwarn: "If the brand's fan app (Armoury Crate / Fan Xpert…) is running, it overwrites these after a few seconds.",
     guard: "Safety: every fan went back to automatic at", off: "Off", alldev: "All devices", effect: "Effect", color: "Color", rpm: "RPM",
-    cpu: "CPU", max: "max", nosensor: "No temperature sensors.", nodevices: "OpenRGB is on but sees no RGB device."},
+    cpu: "CPU", max: "max", nosensor: "No temperature sensors.", t_cpu: "Processor", t_gpu: "Graphics", t_disk: "Disk (SSD)", t_board: "Motherboard", seeall: "See every sensor", temphint: "Normal: under 80 °C. JARVIS gives the fans back to the board if the processor gets too hot.", fan: "Fan", autobios: "automatic (the board decides)", fanhint: "Move a bar to set that fan's speed. Auto = the board decides again.", emptyheaders: "Connectors with nothing plugged in", nodevices: "OpenRGB is on but sees no RGB device."},
   es: {home: "Inicio", chat: "Chat", modes: "Modos", tokens: "Tokens", automations: "Automatizaciones", sessions: "Sesiones", logs: "Registros", graph: "Grafo",
     onlyhere: "Solo desde esta PC", personalize: "Personalizar JARVIS", newmode: "Crear un modo", agent: "Agente", reply: "Respuesta",
     usual: "lo normal, últimas 14", tokenstoday: "Tokens hoy", oneclick: "un clic", music: "Música", nextrem: "Próximos recordatorios",
@@ -569,7 +569,7 @@ const T = {
     nofans: "LibreHardwareMonitor no muestra control de ventiladores en esta placa.", auto: "Auto", allauto: "Todos en auto", apply: "Aplicar",
     byjarvis: "puesto por JARVIS", fanmin: "nunca menos de", fanwarn: "Si la app de ventiladores de la marca (Armoury Crate / Fan Xpert…) está abierta, pisa estos valores a los pocos segundos.",
     guard: "Seguridad: todos los ventiladores volvieron a automático a las", off: "Apagar", alldev: "Todos los dispositivos", effect: "Efecto", color: "Color", rpm: "RPM",
-    cpu: "CPU", max: "máx", nosensor: "No hay sensores de temperatura.", nodevices: "OpenRGB está prendido pero no ve ningún dispositivo RGB."},
+    cpu: "CPU", max: "máx", nosensor: "No hay sensores de temperatura.", t_cpu: "Procesador", t_gpu: "Gráfica", t_disk: "Disco (SSD)", t_board: "Placa madre", seeall: "Ver todos los sensores", temphint: "Normal: menos de 80 °C. Si el procesador se calienta de más, JARVIS le devuelve los ventiladores a la placa.", fan: "Ventilador", autobios: "automático (decide la placa)", fanhint: "Mové la barra para elegir la velocidad de ese ventilador. Auto = vuelve a decidir la placa.", emptyheaders: "Conectores sin nada enchufado", nodevices: "OpenRGB está prendido pero no ve ningún dispositivo RGB."},
 };
 const SHORT = "__SHORT__";  // your agent's name (data/identity.json)
 const t = k => String((T[LANG] || T.en)[k] ?? T.en[k] ?? k).replaceAll("JARVIS", SHORT);
@@ -989,23 +989,33 @@ async function loadHardware() {
     $("hwTemps").className = $("hwFans").className = ""; $("hwTemps").innerHTML = msg; $("hwFans").innerHTML = msg;
   } else {
     $("hwCpu").innerHTML = s.cpu_c != null ? `<b class="${tempClass(s.cpu_c)}">${t("cpu")} ${Math.round(s.cpu_c)} °C</b>` : "";
+    // the four numbers that matter, big; every sensor behind "see all"
+    const tile = x => `<div style="flex:1;min-width:90px;padding:10px 12px;border:1px solid var(--line);border-radius:10px"><div class="sub">${t("t_" + x.key)}</div><div class="num ${tempClass(x.c)}" style="font-size:28px">${Math.round(x.c)}<small style="font-size:14px"> °C</small></div></div>`;
     const byHw = {};
     for (const x of s.temps) (byHw[x.hw] ||= []).push(x);
+    const all = Object.entries(byHw).map(([hw, xs]) => `<div class="sub" style="margin:8px 0 2px">${esc(hw)}</div>`
+      + xs.map(x => `<div class="fact"><span>${esc(x.name)}</span><span>${x.c.toFixed(0)} °C</span></div>`).join("")).join("");
     $("hwTemps").className = "";
-    $("hwTemps").innerHTML = s.temps.length ? Object.entries(byHw).map(([hw, xs]) => `<div class="sub" style="margin:8px 0 2px">${esc(hw)}</div>`
-      + xs.map(x => `<div class="meter"><div class="row"><span>${esc(x.name)}</span><span class="sub">${x.c.toFixed(0)} °C${x.max != null ? ` · ${t("max")} ${x.max.toFixed(0)}` : ""}</span></div><div class="track"><i class="${tempClass(x.c)}" style="width:${Math.min(100, x.c)}%"></i></div></div>`).join("")).join("")
+    $("hwTemps").innerHTML = (s.summary || []).length ? `<div style="display:flex;gap:10px;flex-wrap:wrap">${s.summary.map(tile).join("")}</div>
+      <div class="sub" style="margin-top:10px">${t("temphint")}</div><details style="margin-top:10px"><summary class="sub" style="cursor:pointer">${t("seeall")}</summary>${all}</details>`
       : `<div class="empty">${t("nosensor")}</div>`;
-    $("hwFanMin").textContent = `${t("fanmin")} ${s.fan_min} %`;
-    const rpm = s.fans.length ? `<table><tbody>${s.fans.map(f => `<tr><td>${esc(f.name)}</td><td class="n">${f.rpm} ${t("rpm")}</td></tr>`).join("")}</tbody></table>` : "";
-    const ctl = s.controls.map(c => `<div class="meter" style="margin-top:10px"><div class="row"><span>${esc(c.name)} ${c.jarvis != null ? `<span class="tag green">${t("byjarvis")}</span>` : ""}</span><span class="sub"><b data-pct="${esc(c.id)}">${c.pct}</b> %</span></div>
-        <div style="display:flex;gap:8px;align-items:center"><input type="range" min="${s.fan_min}" max="100" step="5" value="${Math.max(s.fan_min, c.pct)}" data-fan="${esc(c.id)}" style="flex:1">
-        <button class="btn small" data-fanauto="${esc(c.id)}">${t("auto")}</button></div></div>`).join("");
+    $("hwFanMin").textContent = `${t("fanmin")} ${Math.round(s.fan_min)} %`;
+    // only headers with a fan plugged in (they report RPM); the empty ones behind "see all"
+    const plugged = s.controls.filter(c => c.rpm), empty = s.controls.filter(c => !c.rpm);
+    const fanRow = (c, i) => `<div style="margin-top:14px"><div class="row" style="display:flex;justify-content:space-between;gap:8px">
+        <span><b>${c.rpm ? `${t("fan")} ${i + 1}` : esc(c.name)}</b> <span class="sub">${esc(c.name)}${c.rpm ? ` · ${c.rpm} ${t("rpm")}` : ""}</span></span>
+        <span>${c.jarvis != null ? `<span class="tag green">${t("byjarvis")} · <b data-pct="${esc(c.id)}">${Math.round(c.jarvis)}</b> %</span>` : `<span class="tag" data-pct="${esc(c.id)}">${t("autobios")}</span>`}</span></div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="range" min="${s.fan_min}" max="100" step="5" value="${Math.max(s.fan_min, c.jarvis ?? c.pct)}" data-fan="${esc(c.id)}" style="flex:1">
+        <button class="btn small" data-fanauto="${esc(c.id)}" ${c.jarvis == null ? "disabled" : ""}>${t("auto")}</button></div></div>`;
     $("hwFans").className = "";
-    $("hwFans").innerHTML = rpm + (s.controls.length ? ctl + `<div class="actions" style="margin-top:12px"><button class="btn" data-fanauto="all">${t("allauto")}</button></div><div class="sub" style="margin-top:8px">${t("fanwarn")}</div>` : `<div class="empty">${t("nofans")}</div>`)
+    $("hwFans").innerHTML = (plugged.length ? `<div class="sub">${t("fanhint")}</div>` + plugged.map(fanRow).join("")
+        + `<div class="actions" style="margin-top:14px"><button class="btn" data-fanauto="all">${t("allauto")}</button></div>`
+        : `<div class="empty">${t("nofans")}</div>`)
+      + (empty.length ? `<details style="margin-top:12px"><summary class="sub" style="cursor:pointer">${t("emptyheaders")} (${empty.length})</summary>${empty.map(fanRow).join("")}</details>` : "")
       + (s.guard?.note ? `<div class="warn">${t("guard")} ${esc(s.guard.when)} (${esc(s.guard.note)}).</div>` : "");
     $("hwFans").querySelectorAll("[data-fan]").forEach(r => {
-      r.oninput = () => { hwBusy = true; $("hwFans").querySelector(`[data-pct="${CSS.escape(r.dataset.fan)}"]`).textContent = r.value; };
-      r.onchange = async () => { await post("/api/hardware", {what: "fan", id: r.dataset.fan, value: +r.value}); hwBusy = false; loadHardware(); };
+      r.oninput = () => { hwBusy = true; const p = $("hwFans").querySelector(`[data-pct="${CSS.escape(r.dataset.fan)}"]`); if (p) { p.className = "tag green"; p.textContent = r.value + " %"; } };
+      r.onchange = async () => { hwBusy = true; await post("/api/hardware", {what: "fan", id: r.dataset.fan, value: +r.value}); hwBusy = false; loadHardware(); };
     });
     $("hwFans").querySelectorAll("[data-fanauto]").forEach(b => b.onclick = async () => {
       b.disabled = true; await post("/api/hardware", {what: "fan", id: b.dataset.fanauto, value: "auto"}); loadHardware(); });
