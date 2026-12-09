@@ -158,7 +158,7 @@ def wanted(text: str) -> str | None:
     t = re.split(r"[,.;:!¡]\s*(?=\S)", t)[-1] if len(t.split()) > 6 else t  # "sisi es que te cambié el modelo, mudate a la casa liviana"
     if len(t.split()) > 12 or re.match(r"(?:no|qu[eé]|c[oó]mo|por qu[eé]|cu[aá]ndo|d[oó]nde|est[aá]|hay|sigue|what|how|why|when|is|are|don'?t)\b", t):
         return None
-    big, light = re.search(_CLAW + r"|casa grande|big house", t), re.search(_LIGHT, t)
+    big, light = re.search(_CLAW + r"|\bcas\w*\s+grande|big house", t), re.search(_LIGHT, t)
     rest = re.sub(_CLAW, " ", t)  # "open" in its own name isn't a verb
     if light:
         return "light" if re.search(_GO, rest) else None
@@ -196,6 +196,8 @@ if __name__ == "__main__":
               "vole a la casa liviana", "sisis esque te acabo de cambiar de modelo,muda a la cas liviana", "andate a la casa liviana",
               "regresá a la casa liviana", "pasate a la liviana", "dejá openclaw"):
         assert wanted(t) == "light", t
+    for t in ("volvé a la cas grande", "vole a la casa grande"):
+        assert wanted(t) == "big", t
     for t in ("qué es OpenClaw", "OpenClaw", "Open Claw.", "no te mudes a openclaw", "¿Cómo uso OpenClaw?", "abrí Discord", "poné el modo trabajo",
               "pasame la captura", "abre Claude", "está prendido openclaw", "¿estás en la casa liviana?", "la casa liviana es más rápida",
               "qué modelo usa la casa liviana", "una chica me dijo algo"):
