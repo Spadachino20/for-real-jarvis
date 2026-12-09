@@ -463,6 +463,9 @@ def gpu_percent() -> int | None:
 
 
 def metrics_reply(text: str, lang: str) -> str | None:
+    from . import hardware
+    if reply := hardware.reply(text, lang):  # temperatures, fans, RGB
+        return reply
     if not _METRICS.search(text):
         return None
     import psutil
@@ -704,8 +707,15 @@ def status(orb: Callable[[], dict]) -> dict:
     return {"now": time.strftime("%H:%M:%S"), "agent": up, "kind": kind(), "orb": orb(),
             "main": _cached("main", 6, main_session) if up and kind() == "openclaw" else {},
             "timings": _cached("timings", 3, timings), "music": _cached("music", 8, music),
-            "pc": _cached("pc", 20, pc), "crashes": _cached("crashes", 300, crashes),
+            "pc": _cached("pc", 20, pc), "temps": _cached("temps", 5, _temps), "crashes": _cached("crashes", 300, crashes),
             "modes": modes(), "mode": _mode, "chat": _chat, "show": {"id": _show["id"]}, "look": look()}
+
+
+def _temps() -> dict:
+    """Just the CPU temperature for Home, when LibreHardwareMonitor is there."""
+    from . import hardware
+    s = hardware.sensors()
+    return {"cpu_c": s.get("cpu_c")} if "error" not in s else {}
 
 
 def look() -> str:
@@ -777,6 +787,9 @@ def start(orb: Callable[[], dict]) -> str | None:
                 return self._json({k: _show[k] for k in ("id", "title", "text", "time")})
             if path == "/api/chat":
                 return self._json(_cached("chat", 2, chat) if _cached("agent", 5, brain.alive) else {"error": "agent_down"})
+            if path == "/api/hardware":  # temperatures and fans (LibreHardwareMonitor), lights (OpenRGB)
+                from . import hardware
+                return self._json(_cached("hardware", 2, hardware.state))
             if path == "/api/automations":  # your reminders here, plus OpenClaw's scheduled tasks when it's the agent
                 return self._json(_cached("automations", 8, automations))
             if path in OPENCLAW_ONLY:
@@ -815,6 +828,10 @@ def start(orb: Callable[[], dict]) -> str | None:
                     error = send_chat(task) if task else "Unknown task."
                 elif path == "/api/automation":
                     error = automation(str(data.get("id", "")), str(data.get("action", "")), data)
+                elif path == "/api/hardware":
+                    from . import hardware
+                    error = hardware.act(data)
+                    _cache.pop("hardware", None); _cache.pop("temps", None)
                 else:
                     return self._json({"error": "not found"}, 404)
             except Exception as e:  # noqa: BLE001

@@ -10,4 +10,5 @@ numpy==2.5.4
 httpx==0.28.1             # talks to your agent
 websockets==16.0          # OpenClaw gateway (panel)
 psutil==7.2.2             # panel: CPU, RAM, disks
+openrgb-python==0.3.8     # panel: your RGB through OpenRGB (only if you use it)
 pillow==13.0.0            # "look at my screen"

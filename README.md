@@ -242,7 +242,15 @@ Gemini's free tier may use what it sees to improve its models, so don't leave it
 
 `http://127.0.0.1:18790` (right-click the orb → Open panel). Sections: **Home** (orb, summary, modes), **Control** (switch model, music, quick actions, switches),
 **Chat** (the same conversation as the orb), **Modes**, **Tokens** (30 days, per day, session and model),
-**Automations** (run / pause), **Sessions**, **PC** and **Logs**.
+**Automations** (run / pause), **Sessions**, **PC**, **Hardware** and **Logs**.
+
+**Hardware** shows temperatures, lets you set each fan's speed and changes your RGB, through two free programs:
+[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (run it as administrator and turn on
+*Options → Remote Web Server → Run*) and [OpenRGB](https://openrgb.org) (*SDK Server → Start Server*). Without them the
+section just tells you how. JARVIS never sets a fan below `hardware.fan_min` (30 %), and if the CPU reaches
+`hardware.fan_guard_c` (85 °C) or the sensors go quiet for 30 s, every fan goes back to automatic. Your brand's own app
+(Armoury Crate / Aura, Fan Xpert, iCUE…) drives the same chips and overwrites these changes: close it if you want JARVIS in
+charge. By voice: *"what's the CPU temperature"*, *"set the RGB to red"*, *"fans to 50 percent"*, *"fans on automatic"*.
 
 Tokens, Automations, Sessions and Logs come from the OpenClaw gateway; with Hermes those sections say so.
 The panel only answers on this PC, and its buttons need a key that changes on every start, so no website
