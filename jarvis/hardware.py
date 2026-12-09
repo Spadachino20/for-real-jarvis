@@ -127,6 +127,9 @@ def sensors() -> dict:
         name = type(e).__name__
         return {"error": "no_lhm" if "Connect" in name or "Timeout" in name else f"{name}: {e}"[:200]}
     c = conf()
+    names = c.get("fan_names") or {}
+    for x in data["controls"]:
+        x["label"] = names.get(x["name"], "")
     return {**data, "fan_min": c["fan_min"], "guard_c": c["fan_guard_c"], "guard": {k: _guard[k] for k in ("note", "when")}}
 
 

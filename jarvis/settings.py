@@ -43,6 +43,7 @@ DEFAULTS = {
     "hardware": {"lhm_url": "http://127.0.0.1:8085", "lhm_user": "", "lhm_password": "",
                  "lhm_config": "",             # path to LibreHardwareMonitor.config: LHM 0.9.x changes its password on every restart, read it there
                  "openrgb": "127.0.0.1:6742",
+                 "fan_names": {},              # {"Fan #2": "CPU", "Fan #7": "Case (4 fans)"}: how the panel calls each fan
                  "fan_min": 30,                # JARVIS never sets a fan below this %
                  "fan_guard_c": 85},           # CPU this hot (°C) = every fan back to automatic at once
     "vocabulary": "Jarvis, Spotify, YouTube, Chrome, WhatsApp, OpenClaw, Claude.",

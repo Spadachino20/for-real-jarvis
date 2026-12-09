@@ -1003,7 +1003,7 @@ async function loadHardware() {
     // only headers with a fan plugged in (they report RPM); the empty ones behind "see all"
     const plugged = s.controls.filter(c => c.rpm), empty = s.controls.filter(c => !c.rpm);
     const fanRow = (c, i) => `<div style="margin-top:14px"><div class="row" style="display:flex;justify-content:space-between;gap:8px">
-        <span><b>${c.rpm ? `${t("fan")} ${i + 1}` : esc(c.name)}</b> <span class="sub">${esc(c.name)}${c.rpm ? ` · ${c.rpm} ${t("rpm")}` : ""}</span></span>
+        <span><b>${c.label ? esc(c.label) : c.rpm ? `${t("fan")} ${i + 1}` : esc(c.name)}</b> <span class="sub">${esc(c.name)}${c.rpm ? ` · ${c.rpm} ${t("rpm")}` : ""}</span></span>
         <span>${c.jarvis != null ? `<span class="tag green">${t("byjarvis")} · <b data-pct="${esc(c.id)}">${Math.round(c.jarvis)}</b> %</span>` : `<span class="tag" data-pct="${esc(c.id)}">${t("autobios")}</span>`}</span></div>
       <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="range" min="${s.fan_min}" max="100" step="5" value="${Math.max(s.fan_min, c.jarvis ?? c.pct)}" data-fan="${esc(c.id)}" style="flex:1">
         <button class="btn small" data-fanauto="${esc(c.id)}" ${c.jarvis == null ? "disabled" : ""}>${t("auto")}</button></div></div>`;
