@@ -251,6 +251,10 @@ section just tells you how. JARVIS never sets a fan below `hardware.fan_min` (30
 `hardware.fan_guard_c` (85 °C) or the sensors go quiet for 30 s, every fan goes back to automatic. Your brand's own app
 (Armoury Crate / Aura, Fan Xpert, iCUE…) drives the same chips and overwrites these changes: close it if you want JARVIS in
 charge. By voice: *"what's the CPU temperature"*, *"set the RGB to red"*, *"fans to 50 percent"*, *"fans on automatic"*.
+Closing JARVIS (or a crash) gives every fan back to automatic. Safety when you install them: use recent versions (they
+ship the PawnIO driver; old ones use WinRing0, which Windows Defender flags), turn on LHM's web server authentication
+(then put the user and password in `hardware.lhm_user` / `lhm_password`) or block port 8085 in the firewall, because both
+servers listen on your whole network, and leave RAM out of OpenRGB unless it's on its supported list.
 
 Tokens, Automations, Sessions and Logs come from the OpenClaw gateway; with Hermes those sections say so.
 The panel only answers on this PC, and its buttons need a key that changes on every start, so no website

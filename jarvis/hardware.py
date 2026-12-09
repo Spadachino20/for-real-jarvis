@@ -16,6 +16,8 @@ iCUE…) overwrites what you set here after a few seconds: turn those off if you
 """
 from __future__ import annotations
 
+import atexit
+import json
 import re
 import threading
 import time
@@ -29,6 +31,7 @@ _CPU_TEMP = re.compile(r"tctl|tdie|package|cpu|core \(", re.I)
 _manual: dict[str, float] = {}       # LHM control id -> % JARVIS set
 _guard = {"thread": None, "note": "", "when": ""}
 _rgb = {"client": None, "lock": threading.Lock()}
+HELD = settings.DATA / "fans-held.json"  # the fans JARVIS holds: if he dies without giving them back, keep.py / the next start does
 
 
 def conf() -> dict:
@@ -107,7 +110,37 @@ def _send(control_id: str, value: float | None) -> str | None:
         _manual.pop(control_id, None)
     else:
         _manual[control_id] = value
+    _remember()
     return None
+
+
+def _remember() -> None:
+    try:
+        if _manual:
+            HELD.parent.mkdir(exist_ok=True)
+            HELD.write_text(json.dumps(sorted(_manual)), encoding="utf-8")
+        else:
+            HELD.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def release_all() -> None:
+    """Every fan JARVIS holds (or held before he crashed) back to automatic. Called on exit, by keep.py and on start."""
+    try:
+        held = set(json.loads(HELD.read_text(encoding="utf-8"))) if HELD.exists() else set()
+    except (OSError, ValueError):
+        held = set()
+    for i in held | set(_manual):
+        try:
+            _lhm("/Sensor", {"action": "Set", "id": i, "value": "null"}, timeout=1.5)
+        except Exception:  # noqa: BLE001
+            pass  # LHM closed: it already gave them back itself
+        _manual.pop(i, None)
+    _remember()
+
+
+atexit.register(lambda: _manual and release_all())  # JARVIS closing never leaves a fan slowed down
 
 
 def set_fan(control_id: str, pct) -> str | None:
@@ -144,10 +177,10 @@ def _start_guard() -> None:
         while _manual:
             time.sleep(5)
             data = sensors()
-            silent = silent + 1 if "error" in data else 0
             cpu = data.get("cpu_c")
+            silent = silent + 1 if "error" in data or cpu is None else 0  # no CPU temperature = blind: same as no readings
             why = (f"CPU {cpu:.0f} °C" if cpu is not None and cpu >= conf()["fan_guard_c"]
-                   else "no sensor readings for 30 s" if silent >= 6 else "")
+                   else "no CPU temperature for 30 s" if silent >= 6 else "")
             if why:
                 for i in list(_manual):
                     if _send(i, None):

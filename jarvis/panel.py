@@ -732,6 +732,9 @@ ICONS = {"/static/orb-192.png": (192, False), "/static/orb-512.png": (512, False
 def start(orb: Callable[[], dict]) -> str | None:
     """Starts the panel in a thread. Returns its URL, or None if the port is busy."""
     page = HERE / "panel.html"  # read on every visit: editing it doesn't need an orb restart
+    from . import hardware
+    if hardware.HELD.exists():  # the last JARVIS died holding fans down: back to automatic
+        _in_thread(hardware.release_all)
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code: int, body: bytes, ctype: str = "application/json; charset=utf-8", frame: str = "DENY") -> None:
