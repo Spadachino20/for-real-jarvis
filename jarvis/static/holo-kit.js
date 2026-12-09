@@ -6,18 +6,24 @@ import * as THREE from "three";
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (a, b, v) => { const x = clamp((v - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
 
-/** A smooth function through [[t, value], ...] (t from 0 to 1, any order of values). */
+/** A smooth function through [[t, value], ...]: monotone cubic (Fritsch-Carlson), so it never overshoots or wiggles
+ *  between your points and a profile bends only where you put a point. Points are sorted by t. */
 export function curve(keys) {
-  if (keys.length === 1) return () => keys[0][1];
-  const c = new THREE.CatmullRomCurve3(keys.map(([t, v]) => new THREE.Vector3(t, v, 0)), false, "centripetal");
-  const pts = c.getPoints(keys.length * 60);
+  const k = [...keys].sort((a, b) => a[0] - b[0]), n = k.length;
+  if (n === 1) return () => k[0][1];
+  const x = k.map((p) => p[0]), y = k.map((p) => p[1]), h = [], d = [], m = new Array(n);
+  for (let i = 0; i < n - 1; i++) { h[i] = (x[i + 1] - x[i]) || 1e-9; d[i] = (y[i + 1] - y[i]) / h[i]; }
+  m[0] = d[0]; m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    if (d[i - 1] * d[i] <= 0) m[i] = 0;  // a peak or a valley: flat there, no bump past it
+    else { const w1 = 2 * h[i] + h[i - 1], w2 = h[i] + 2 * h[i - 1]; m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i]); }
+  }
   return (t) => {
-    if (t <= pts[0].x) return pts[0].y;
-    let lo = 0, hi = pts.length - 1;
-    if (t >= pts[hi].x) return pts[hi].y;
-    while (hi - lo > 1) { const m = (lo + hi) >> 1; (pts[m].x <= t ? (lo = m) : (hi = m)); }
-    const a = pts[lo], b = pts[hi], k = (t - a.x) / ((b.x - a.x) || 1);
-    return a.y + (b.y - a.y) * k;
+    if (t <= x[0]) return y[0];
+    if (t >= x[n - 1]) return y[n - 1];
+    let i = 0; while (t > x[i + 1]) i++;
+    const s = (t - x[i]) / h[i], s2 = s * s, s3 = s2 * s;
+    return (2 * s3 - 3 * s2 + 1) * y[i] + (s3 - 2 * s2 + s) * h[i] * m[i] + (-2 * s3 + 3 * s2) * y[i + 1] + (s3 - s2) * h[i] * m[i + 1];
   };
 }
 

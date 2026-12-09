@@ -89,6 +89,19 @@ export default function build(THREE, kit) {
   -z (-1). Put lines, tubes and small parts there so they hug the body (`THREE.TubeGeometry` for a glowing line).
 - Charts: bars as boxes on a floor grid of lines, a label per bar and per axis, real numbers from what he gave you.
 
+## Modeling rules (what makes it look real instead of a toy)
+
+- Few points, well spread: 5 to 8 keys per profile, never two keys closer than ~5 % of the length with a big
+  height jump between them. `kit.curve` is a monotone spline: it never overshoots, so a bend appears only where
+  you put a key; a sudden drop means your keys are too close or too far apart in height.
+- Curves change gently: the nose of a car falls in a soft arc over its first ~15 % (front edge ~0.35-0.45 m up),
+  never a cliff. Big volumes (fenders, haunches) grow out of the body and melt back into it: their profile starts
+  at the height of the surface they come from, not from zero.
+- One smooth main body plus overlapping volumes beats many small parts. Model a volume a bit beyond where it
+  shows and let the main body hide the rest.
+- Keep it symmetric: build one side's details and mirror them with `side = 1 / -1`.
+- Check the flat side and top `holo-snap` pictures first: if the silhouette is right, the rest follows.
+
 ## Rules
 
 - When he asks by voice, run it and answer in one short line; the view speaks for itself.

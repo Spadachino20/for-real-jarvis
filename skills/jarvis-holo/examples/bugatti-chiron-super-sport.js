@@ -8,32 +8,33 @@ export default function build(THREE, kit) {
   const T = (x) => (front - x) / L;                      // 0 at the nose, 1 at the tail
 
   // ---- center body: hood, teardrop cabin, engine deck, longtail ----
-  const top = kit.curve([[0, .105], [.015, .28], [.05, .38], [.12, .45], [.19, .50], [.235, .54], [.29, .74], [.35, .93],
+  const top = kit.curve([[0, .30], [.07, .40], [.15, .47], [.235, .54], [.29, .74], [.35, .93],
                          [.42, 1.0], [.50, .985], [.58, .91], [.66, .82], [.76, .775], [.88, .76], [.96, .755], [.99, .70], [1, .56]].map(([t, v]) => [t, v * H]));
-  const half = kit.curve([[0, .55], [.04, .78], [.12, .86], [.3, .86], [.5, .84], [.75, .90], [.92, .92], [.99, .86], [1, .80]].map(([t, v]) => [t, v * W / 2]));
+  const half = kit.curve([[0, .66], [.05, .80], [.12, .86], [.3, .86], [.5, .84], [.75, .90], [.92, .92], [.99, .86], [1, .80]].map(([t, v]) => [t, v * W / 2]));
   const arch = (x, xa, R) => { const r = R * 1.12, d = x - xa; return Math.abs(d) < r ? R + Math.sqrt(r * r - d * d) * 0.97 : 0; };
   const bottom = (x) => Math.max(x > front - 0.06 ? 0.10 + (x - (front - 0.06)) * 2 : x < -front + 0.25 ? 0.12 + (-front + 0.25 - x) * 0.6 : 0.095, arch(x, xf, Rf), arch(x, xr, Rr));
   const cabin = (t) => (t > .24 && t < .70) ? 0.56 : 1;   // the glass leans in hard: a narrow cockpit between the fenders
   const sections = [];
   for (let i = 0; i <= 160; i++) {
     const t = i / 160, x = front - t * L;
-    sections.push({x, bottom: Math.min(bottom(x), top(t) - 0.12), top: top(t), width: half(t) * 2, round: t < .05 ? 2.6 : 3.2, pinch: cabin(t)});
+    sections.push({x, bottom: Math.min(bottom(x), top(t) - 0.12), top: top(t), width: half(t) * 2, round: 3.2, pinch: cabin(t)});
   }
   const body = kit.loft(sections, {lines: true}); g.add(body);
 
   // ---- front fenders and rear haunches: the shoulders that rise above the hood and the deck ----
-  const pod = (xa, len, peak, z, w, back = 0) => {
-    const s = [];
-    for (let i = 0; i <= 24; i++) {
-      const k = i / 24, x = xa + len / 2 - k * len + back, hump = Math.sin(Math.PI * k) ** 0.7;
-      const R = xa > 0 ? Rf : Rr, cut = arch(x, xa, R) - 0.02;
-      s.push({x, bottom: Math.max(0.30 + (1 - hump) * 0.16, cut), top: Math.max(0.44 + (peak - 0.44) * hump, cut + 0.1), width: w * (0.45 + 0.55 * hump), round: 2.6});
+  // each one: [from x, to x], its top and width along it (0 = front end, 1 = back end), so it grows out of the nose
+  // and melts into the tail instead of popping up
+  const pod = (x0, x1, tops, widths, z, R, xa) => {
+    const top = kit.curve(tops), wid = kit.curve(widths), s = [];
+    for (let i = 0; i <= 40; i++) {
+      const k = i / 40, x = x0 + (x1 - x0) * k, cut = arch(x, xa, R) - 0.02;
+      s.push({x, bottom: Math.max(0.30, cut), top: Math.max(top(k), cut + 0.1), width: wid(k), round: 2.6});
     }
     const m = kit.loft(s, {lines: false}); m.position.z = z; return m;
   };
   for (const side of [1, -1]) {
-    g.add(pod(xf - 0.05, 1.35, 0.70, side * (W / 2 - 0.33), 0.66));
-    g.add(pod(xr, 1.85, 0.84, side * (W / 2 - 0.34), 0.68, 0.10));
+    g.add(pod(front - 0.04, xf - 0.75, [[0, .40], [.35, .62], [.58, .70], [.85, .63], [1, .47]], [[0, .26], [.4, .62], [.65, .66], [1, .32]], side * (W / 2 - 0.33), Rf, xf));
+    g.add(pod(xr + 1.0, -front + 0.04, [[0, .60], [.35, .83], [.6, .86], [.9, .82], [1, .78]], [[0, .26], [.3, .66], [.8, .68], [1, .62]], side * (W / 2 - 0.34), Rr, xr));
   }
 
   // ---- wheels: 20" front, 21" rear, ten thin spokes ----
