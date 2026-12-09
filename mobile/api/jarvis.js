@@ -51,13 +51,35 @@ async function noteList() {
   notesCache = { at: Date.now(), list: await db("notes") };
   return notesCache.list;
 }
-const notes = async () => (await noteList()).map(noteText).join("\n\n");
+// _jarvis/... = who your agent is (IDENTITY, SOUL, USER, MEMORY, last days of memory/), sent up by jarvis/phone.py from
+// its workspace: it always goes first and whole, so the cloud JARVIS is the one on the PC, not a generic assistant.
+const isPersona = (n) => n.path.startsWith("_jarvis/");
+const PERSONA_ORDER = ["IDENTITY.md", "SOUL.md", "USER.md", "MEMORY.md"];
+const personaRank = (n) => { const i = PERSONA_ORDER.indexOf(n.path.slice(8)); return i < 0 ? 10 : i; };
+export function personaText(list, max = Infinity) {
+  const files = list.filter(isPersona).sort((a, b) => personaRank(a) - personaRank(b) || b.path.localeCompare(a.path));  // newest day first
+  const out = [];
+  let size = 0;
+  for (const n of files) {
+    const room = max - size;
+    if (room < 300) break;
+    const body = n.content.trim(), head = `=== ${n.path.slice(8)} ===\n`;
+    // MEMORY and the days keep their end (what's newest); IDENTITY/SOUL/USER their start
+    const t = head + (body.length + head.length <= room ? body : personaRank(n) >= 3 ? "…" + body.slice(-(room - head.length - 1)) : body.slice(0, room - head.length - 1) + "…");
+    out.push(t);
+    size += t.length + 2;
+  }
+  return out.join("\n\n");
+}
+const brain = (list, notesText, personaMax) => ({ persona: personaText(list, personaMax), notes: notesText });
+const notes = async () => { const list = await noteList(); return brain(list, list.filter((n) => !isPersona(n)).map(noteText).join("\n\n")); };
 
 const norm = (t) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 // Groq's free tier takes ~8K tokens a minute, so it gets the notes that matter for this question, not all of them.
 // ponytail: word counting, not embeddings; good enough for a few dozen notes.
 export function pickNotes(list, query, max) {
+  list = list.filter((n) => !isPersona(n));
   const full = list.map(noteText).join("\n\n");
   if (full.length <= max) return full;
   const words = [...new Set(norm(query).split(/[^a-z0-9]+/).filter((w) => w.length > 2))];  // 3 letters: SAT, f1...
@@ -77,23 +99,28 @@ export function pickNotes(list, query, max) {
   return out.join("\n\n") + "\n\n(Only the notes most related to this are shown; there are more.)";
 }
 
-function systemPrompt(name, lang, voice, notesText) {
+function systemPrompt(name, lang, voice, { persona = "", notes: notesText = "" } = {}) {
   const now = new Date().toLocaleString(lang === "en" ? "en-GB" : "es-BO", {
     timeZone: env("TIME_ZONE", "UTC"), dateStyle: "full", timeStyle: "short" });
   return [
-    `You are ${name}, the user's personal AI agent. Right now you're answering from their phone app, in the cloud: ` +
-      "the computer where your full self lives is off or not reachable. From here you cannot control the PC, open apps, " +
-      "see the screen, send messages or set reminders on the PC: if asked, say so in one sentence and offer to do it once the PC is on " +
-      "(the app hands messages to the PC by itself when it's on).",
-    "Your identity, personality and everything you know about the user are in their notes below (their second brain). " +
-      "Follow the personality described there for you, and use the notes whenever the user asks about themselves, their projects or plans. " +
-      "If something isn't in the notes, say you don't know; never invent facts, prices or real-time data.",
+    `You are ${name}, the user's personal AI agent: the very same ${name} who lives on their PC, with the same identity, ` +
+      "memories and personality. Only the place changed: right now you're answering from their phone app, in the cloud, because the PC " +
+      "is off or not reachable. From here you cannot control the PC, open apps, see the screen, send messages or set reminders on the PC: " +
+      "if asked, say so in one sentence and offer to do it once the PC is on (the app hands messages to the PC by itself when it's on).",
+    "Be yourself, fully in character as described below (your own identity files first, then the user's notes), with that voice and humor, " +
+      "never a cold generic assistant, and never say you are 'just an AI' or a different JARVIS.",
+    "You have your own opinions, tastes and favorites, like any character: when asked for a favorite (a car, a song, a film...), a preference " +
+      "or an opinion, pick one and say why in a sentence, in character. If your memory already records one, keep that one. " +
+      "Never answer that you have no tastes, and never cite rules against having them: no such rule exists.",
+    "What you must not make up are facts: about the user, their projects and plans, prices, news or real-time data. " +
+      "If a fact isn't in your memory or the notes, say you don't know.",
     "A user message starting with 📷 came with a photo. If the photo is attached, look at it to answer; if it isn't, " +
       "say in one sentence you couldn't see it and ask them to send it again.",
     voice ? "This will be read aloud: answer in 1-2 short sentences, no lists, no markdown."
           : "Keep it short unless the question needs depth. Markdown is fine.",
     `Answer in the user's language${lang === "es" ? " (Spanish)" : ""}. Now: ${now}.`,
-    notesText ? `\n# The user's notes\n\n${notesText}` : "\n(The user has no notes yet.)",
+    persona ? `\n# Who you are (your own files from the PC: identity, soul, what you know about the user, your memory)\n\n${persona}` : "",
+    notesText ? `\n# The user's notes (their second brain)\n\n${notesText}` : "\n(The user has no notes yet.)",
   ].join("\n");
 }
 
@@ -120,12 +147,14 @@ async function gemini(system, history, useSearch = true, model = env("GEMINI_MOD
   return (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
 }
 
-const GROQ_MODELS = () => env("GROQ_MODELS", "openai/gpt-oss-120b,qwen/qwen3.8-27b,llama-3.3-70b-versatile,openai/gpt-oss-20b,llama-3.1-8b-instant")
+// Groq retired the Llama 3.x and Llama 4 models in 2026 (console.groq.com/docs/deprecations)
+const GROQ_MODELS = () => env("GROQ_MODELS", "openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b")
   .split(",").map((s) => s.trim()).filter(Boolean);
-// a photo needs a model that sees: Gemini first, then these on Groq (GROQ_VISION_MODELS in Vercel to change them)
-const GROQ_VISION = () => env("GROQ_VISION_MODELS", "meta-llama/llama-4-scout-17b-16e-instruct,meta-llama/llama-4-maverick-17b-128e-instruct")
+// a photo needs a model that sees: Gemini first, then these on Groq (GROQ_VISION_MODELS in Vercel to change them).
+// Llama 4 Scout/Maverick, the old ones here, were shut down in 2026: every photo failed with "No pude pensar en la nube".
+const GROQ_VISION = () => env("GROQ_VISION_MODELS", "qwen/qwen3.8-27b")
   .split(",").map((s) => s.trim()).filter(Boolean);
-const GROQ_NOTES_CHARS = 12000, GROQ_HISTORY_CHARS = 5000;  // ~5K tokens in, so a whole request fits the free 6-8K a minute
+const GROQ_PERSONA_CHARS = 6000, GROQ_NOTES_CHARS = 8000, GROQ_HISTORY_CHARS = 5000;  // ~5.5K tokens in, so a whole request fits the free 6-8K a minute
 const hasBrain = () => !!(env("GROQ_API_KEY") || env("GEMINI_API_KEY"));
 
 async function groq(model, system, history, json) {
@@ -138,6 +167,7 @@ async function groq(model, system, history, json) {
                                                                        { type: "image_url", image_url: { url: "data:image/jpeg;base64," + m.image } }] : m.content }))],
       ...(json ? { response_format: { type: "json_object" } } : {}),
       ...(model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" } : {}),
+      ...(model.startsWith("qwen/") ? { reasoning_effort: "none" } : {}),  // Qwen's instruct mode: fast, no <think>
     }),
   });
   if (!r.ok) {
@@ -175,7 +205,8 @@ async function think(makeSystem, history, { json = false, query = "" } = {}) {
     }
   }
   if (env("GROQ_API_KEY")) {
-    const system = makeSystem(pickNotes(await noteList(), query, GROQ_NOTES_CHARS)), short = lastChars(history, GROQ_HISTORY_CHARS);
+    const list = await noteList();
+    const system = makeSystem(brain(list, pickNotes(list, query, GROQ_NOTES_CHARS), GROQ_PERSONA_CHARS)), short = lastChars(history, GROQ_HISTORY_CHARS);
     for (const model of photo ? GROQ_VISION() : GROQ_MODELS()) {
       try {
         const text = await groq(model, system, short, json);
@@ -267,7 +298,7 @@ async function quizTopics(lang) {
   const text = await think((n) =>
     "You read a student's personal notes and list what they are studying or preparing (exams, subjects, topics to review). " +
       'Reply JSON: {"topics": ["...", ...]} with 4 to 14 short, specific topics (e.g. "SAT Math: circles", "SAT R&W: evidence"), most important first. ' +
-      `If the notes mention nothing to study, return a few general useful ones. Topic names in ${QUIZ_LANG(lang)}.\n\n# Notes\n\n` + n,
+      `If the notes mention nothing to study, return a few general useful ones. Topic names in ${QUIZ_LANG(lang)}.\n\n# Notes\n\n` + n.notes,
     [{ role: "user", content: "List the topics." }], { json: true, query: STUDY_WORDS });
   return JSON.parse(text).topics || [];
 }
@@ -278,7 +309,7 @@ async function quiz(topic, lang, level) {
       "Never repeat the exact examples from the notes; make a new one. Multiple choice, 4 options, exactly one correct. " +
       "The hint guides without giving the answer away (the student prefers a hint first). The explanation is short and step by step. " +
       'Reply JSON: {"topic": "...", "question": "...", "options": ["A...", "B...", "C...", "D..."], "answer": 0, "hint": "...", "explanation": "..."} ' +
-      `(answer = index 0-3). Use plain text math like x^2, sqrt(3), (x-2)/(x+1); no LaTeX. Language: ${QUIZ_LANG(lang)}.\n\n# Notes\n\n` + n,
+      `(answer = index 0-3). Use plain text math like x^2, sqrt(3), (x-2)/(x+1); no LaTeX. Language: ${QUIZ_LANG(lang)}.\n\n# Notes\n\n` + n.notes,
     [{ role: "user", content: `Topic: ${topic || "pick one they need to review"}. Difficulty: ${level || "medium"}. Seed ${Math.random().toString(36).slice(2, 8)}.` }],
     { json: true, query: `${topic} ${STUDY_WORDS}` });
   const q = JSON.parse(text);

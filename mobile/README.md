@@ -65,11 +65,13 @@ Nothing listens on your PC and no port is opened: the PC asks the meeting point 
    .venv\Scripts\python -m jarvis.phone link https://<ref>.supabase.co <publishable key> <pc secret> C:\path\to\your\notes
    ```
    The last argument is optional: a folder of `.md` notes (e.g. an Obsidian vault). They're kept up to date
-   for the pocket brain every 10 minutes while the orb runs. From then on the orb links itself every time it starts.
+   for the pocket brain every 10 minutes while the orb runs, together with who your agent is (`IDENTITY.md`, `SOUL.md`,
+   `USER.md`, `MEMORY.md` and the last 5 days of `memory/` from its workspace), so the cloud JARVIS has the same
+   personality and memory as the one on your PC. To keep those on the PC, set `"phone": {"persona": false}` in settings. From then on the orb links itself every time it starts.
 
 ## Good to know
 
-- Your notes and phone messages go to Groq or Google when the pocket brain answers. On Gemini's free tier Google may
+- Your notes, your agent's identity and memory files, and phone messages go to Groq or Google when the pocket brain answers. On Gemini's free tier Google may
   use them to improve its products; leave out the notes folder if that's not OK for you.
 - Groq's free tier takes about 8K tokens a minute, so it gets only the notes most related to what you asked (about
   12,000 characters); Gemini gets all of them.

@@ -7,7 +7,9 @@ gets what was said meanwhile, so the conversation goes on where it was.
 
 It starts with the orb. Link it once (the values come from the phone app's setup, mobile/README.md):
     python -m jarvis.phone link <supabase url> <publishable key> <pc secret> [folder of your notes]
-It also keeps a copy of your notes (*.md in that folder, e.g. your second brain) up there for the pocket brain.
+It also keeps a copy of your notes (*.md in that folder, e.g. your second brain) up there for the pocket brain,
+and of who your agent is (IDENTITY, SOUL, USER, MEMORY and the last days of memory/ in its workspace, under _jarvis/),
+so the JARVIS in the cloud is the same one as on the PC. Settings "phone": {"persona": false} keeps those on the PC.
 """
 from __future__ import annotations
 
@@ -124,6 +126,37 @@ def note_files(folder: str) -> list[dict]:
         if len(text) <= 60_000:
             out.append({"path": rel.as_posix(), "content": text})
     return out[:300]
+
+
+PERSONA = ("IDENTITY.md", "SOUL.md", "USER.md", "MEMORY.md")
+PERSONA_DAYS = 5  # the newest memory/AAAA-MM-DD.md files that go up too
+
+
+def persona_files(c: dict | None = None) -> list[dict]:
+    """Who your agent is, from its workspace: the pocket brain reads these first, so it's the same JARVIS."""
+    c = config() if c is None else c
+    if c.get("persona") is False:
+        return []
+    s = settings.load()
+    ws = (s.get("agent") or {}).get("workspace") or (s.get("agent_openclaw") or {}).get("workspace") or str(Path.home() / "jarvis")
+    root = Path(ws).expanduser()
+    if not root.is_dir():
+        return []
+    days = sorted((root / "memory").glob("*.md"))[-PERSONA_DAYS:] if (root / "memory").is_dir() else []
+    out = []
+    for p in [root / n for n in PERSONA] + days:
+        try:
+            text = p.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError):
+            continue
+        if text:
+            out.append({"path": "_jarvis/" + p.relative_to(root).as_posix(), "content": text[-60_000:]})
+    return out
+
+
+def brain_files(c: dict) -> list[dict]:
+    """Everything the pocket brain gets: who your agent is, then your notes."""
+    return persona_files(c) + (note_files(c["notes"]) if c.get("notes") else [])
 
 
 # ---------- the phone's buttons: done right here, no agent and no tokens ----------
@@ -270,11 +303,10 @@ class Bridge:
             self.busy.clear()
 
     def _sync_notes(self, c: dict) -> None:
-        folder = c.get("notes")
-        if not folder or time.time() - self.notes_at < NOTES_EVERY_SEC:
+        if time.time() - self.notes_at < NOTES_EVERY_SEC:
             return
         self.notes_at = time.time()
-        files = note_files(folder)
+        files = brain_files(c)
         digest = hashlib.sha256(repr(files).encode()).hexdigest()
         if files and digest != self.notes_hash:
             r = call("notes", {"notes": files, "full": True}, c, timeout=60)
@@ -331,8 +363,7 @@ def link(url: str, key: str, secret: str, notes: str = "") -> None:
     call("poll", {"info": {"host": socket.gethostname(), "linking": True}, "busy": True}, c)  # raises if anything is wrong
     settings.save("phone", c)
     print("Linked. With the orb running, your phone now reaches JARVIS on this PC.")
-    if c["notes"]:
-        n = note_files(c["notes"])
+    if n := brain_files(c):
         print(f"{call('notes', {'notes': n, 'full': True}, c, timeout=60).get('count')} notes uploaded for the pocket brain.")
 
 
@@ -358,6 +389,21 @@ def _check() -> None:
     assert photo[0]["text"].startswith("📷 ¿qué es esto?") and photo[1]["image_url"]["url"].endswith("AAAA")
     siri = prompt({**job, "args": {"rules": "PHONE ACTIONS: end with <<PHONE {json}>>"}})
     assert "<<PHONE {json}>>" in siri and guard.plain(siri) == "abrí spotify"  # Siri's rules never hide your words from the brake
+    import tempfile
+    with tempfile.TemporaryDirectory() as ws:
+        (Path(ws) / "memory").mkdir()
+        for name, text in (("SOUL.md", "Tenés opiniones."), ("MEMORY.md", "Auto favorito: ..."), ("memory/2026-12-01.md", "viejo"),
+                           *((f"memory/2026-12-{d:02}.md", f"día {d}") for d in range(2, 2 + PERSONA_DAYS)), ("notes.md", "no")):
+            (Path(ws) / name).write_text(text, encoding="utf-8")
+        real = settings.load
+        settings.load = lambda: {"agent": {"kind": "openclaw"}, "agent_openclaw": {"workspace": ws}}
+        try:
+            paths = [f["path"] for f in persona_files({})]
+            assert persona_files({"persona": False}) == []
+        finally:
+            settings.load = real
+        assert paths[:2] == ["_jarvis/SOUL.md", "_jarvis/MEMORY.md"] and len(paths) == 2 + PERSONA_DAYS, paths
+        assert "_jarvis/memory/2026-12-01.md" not in paths and "_jarvis/notes.md" not in paths
     print("phone ok; linked:", linked())
 
 
