@@ -651,7 +651,7 @@ def control_info() -> dict:
     from . import house
     return {"models": _cached("models", 10, models), "settings": {k: bool(s[k]) for k in TOGGLES},
             "house": {"where": house.where(), "moving": house._moving.locked(), "can": bool(s.get("agent_openclaw"))},
-            "restart": bool(s["agent"].get("restart_command"))}
+            "restart": brain.can_restart()}
 
 
 def control(action: str, value: str) -> str | None:
@@ -687,8 +687,7 @@ def control(action: str, value: str) -> str | None:
         _in_thread(house.to_light if value == "light" else house.to_big)
         _cache.pop("models", None); _cache.pop("agent", None)
     elif action == "restart_agent":
-        brain._last_restart = 0.0
-        return None if brain.restart() else "Set agent.restart_command in data/settings.json first."
+        return None if brain.restart(by_hand=True) else "Set agent.restart_command in data/settings.json first (how your agent starts)."
     elif action == "screenshot":
         _in_thread(lambda: os.startfile(_ps("screenshot")))
     elif action == "folder":
