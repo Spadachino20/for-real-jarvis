@@ -448,7 +448,7 @@ def background_reply(text: str, lang: str, done: Callable[[str, str], None]) -> 
 
 # ---------- holograms: "haceme un holograma de un Corolla" -> modeled in the background, he says when it's ready ----------
 
-_HOLO = re.compile(r"holo?gram|proyecci[oó]n|(?:modelo|dibujo|gr[aá]fico|maqueta|render|model|drawing|chart)s? (?:en |in )?3\s?d\b|"
+_HOLO = re.compile(r"holo?gram|\bholos?\b|proyecci[oó]n|(?:modelo|dibujo|gr[aá]fico|maqueta|render|model|drawing|chart)s? (?:en |in )?3\s?d\b|"
                    r"\b3\s?d (?:model|drawing|chart|render)|\b(?:en|in) 3\s?d\b|tridimensional|\bmaqueta|"
                    # "hacé el modelo del DeLorean", "modelame un Ferrari", "build a model of a Ferrari" (not "a business model")
                    r"\b(?:hac[eé]|haceme|hazme|haz|cre[aá]|cr[eé]ame|arm[aá]|armame|mostr[aá]me|muestra(?:me)?|make|build|show me)\s+(?:me\s+)?"
@@ -458,7 +458,7 @@ _HOLO = re.compile(r"holo?gram|proyecci[oó]n|(?:modelo|dibujo|gr[aá]fico|maque
 _HOLO_WORDS = re.compile(r"\b(?:jarvis|por favor|please|s[eé]ñor|sir|hac[eé]|haceme|hazme|haz|cre[aá]|cr[eé]ame|arm[aá]|armame|"
                          r"mostr[aá](?:me)?|muestra(?:me)?|ense[nñ][aá]me|pon[eé]|ponme|poneme|quiero|quisiera|ver|make|build|show|"
                          r"me|give|create|model[aá](?:me)?|can you|could you|pod[eé]s|puedes|"
-                         r"holo?gramas?|holograms?|proyecci[oó]n|modelos?|models?|dibujos?|drawings?|gr[aá]ficos?|charts?|maquetas?|renders?|"
+                         r"holo?gramas?|holograms?|holos?|proyecci[oó]n|modelos?|models?|dibujos?|drawings?|gr[aá]ficos?|charts?|maquetas?|renders?|"
                          r"en 3\s?d|in 3\s?d|3\s?d|tridimensional(?:es)?|"
                          r"un|una|unos|el|la|los|las|del|de|of|a|an|the|for|para|mi|my)\b", re.I)
 
@@ -483,7 +483,9 @@ HOLO_TASK = ("[HOLOGRAM TASK - in the background: he is doing something else and
 
 
 def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = None) -> str | None:
-    """A hologram request: the agent models it in a side session (jarvis-holo skill) and the orb says when it's ready."""
+    """A hologram request. A real Sketchfab model is tried first, right here: found within a few seconds, the answer IS
+    "here it is" (no "I'll let you know" first, which made him wait for both lines). Otherwise the agent models it in a
+    side session (jarvis-holo skill) and the orb says when it's ready."""
     if not _HOLO.search(text):
         return None
     es = lang == "es"
@@ -491,32 +493,56 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
         return "Todavía estoy modelando el anterior, señor." if es else "I'm still modeling the last one, sir."
     _holo_bg["busy"] = True
     tell = done or announce["done"] or (lambda _s, _f: None)
+    say_es = es and not settings.load().get("speak_english")  # what is said out loud goes in the voice's language
+    what = holo_subject(text)
+    name = what.title() if what.islower() else what
+    quick = bool(what) and not re.search(r"gr[aá]fic|chart|graph|datos|\bdata\b|estad[ií]st|ventas|gastos|sales", text, re.I)
+    ready = (lambda es_: f"Listo, señor: {name} en el holograma." if es_ else f"There you go, sir: {name}, on the hologram.")
+    first: dict = {"answered": False, "found": None}
+    lock, decided = threading.Lock(), threading.Event()
 
     def work() -> None:
         try:
-            what, tried = holo_subject(text), ""
-            if what and not re.search(r"gr[aá]fic|chart|graph|datos|\bdata\b|estad[ií]st|ventas|gastos|sales", text, re.I):  # a real model straight from Sketchfab: no agent, no tokens, a few seconds
+            tried = ""
+            if quick:  # a real model straight from Sketchfab: no agent, no tokens, a few seconds
+                before = holo.newest()
                 got = holo.post({"query": what, "strict": True}, open_holo, lang)
                 if got.get("ok"):
-                    title = re.search(r"'([^']+)'", got.get("said") or "")
-                    name = title.group(1) if title else what
-                    tell((f"Listo, señor: el {name} ya está en el holograma." if es else f"Done, sir: the {name} hologram is ready."),
-                         (got.get("said") or "") + "\n\n" + ("Tokens: 0 (modelo real de Sketchfab, sin usar al agente)." if es
-                                                            else "Tokens: 0 (a real Sketchfab model, no agent needed)."))
+                    holo.spent(before, {"input": 0, "output": 0, "total": 0})
+                    with lock:
+                        late, first["found"] = first["answered"], True
+                    decided.set()
+                    if late:  # he was told "looking for it": now say it's there
+                        tell(ready(say_es), (got.get("said") or "") + "\n\n" + ("Tokens: 0 (modelo real de Sketchfab, sin usar al agente)."
+                                                                                if es else "Tokens: 0 (a real Sketchfab model, no agent needed)."))
                     return
                 tried = f"Sketchfab already had nothing for '{what}' ({(got.get('error') or '')[:80]}). "
+                with lock:
+                    first["found"] = False
+                decided.set()
             before, used = holo.newest(), {}
             answer = brain.ask(HOLO_TASK.format(tried=tried) + text, timeout=1800, session=brain.side("holo"), usage=used)
             holo.spent(before, used)  # what it cost, always: on the hologram and under the answer
             cost = holo.tokens_line(used, es) or ("Tokens: el agente no los informó." if es else "Tokens: the agent didn't report them.")
             tell(answer.split("\n\n")[0].strip(), answer + "\n\n" + cost)
         except Exception as e:  # noqa: BLE001
-            tell(("No pude terminar el modelado: " if es else "I couldn't finish the model: ") + type(e).__name__, str(e)[:300])
+            decided.set()
+            tell(("No pude terminar el modelado: " if say_es else "I couldn't finish the model: ") + type(e).__name__, str(e)[:300])
         finally:
             _holo_bg["busy"] = False
     _in_thread(work)
-    return ("Enseguida empiezo el modelado, señor. Le aviso cuando esté listo." if es
-            else "Starting the model now, sir. I'll let you know when it's ready.")
+    if quick:
+        decided.wait(4.0)
+    with lock:
+        first["answered"] = True
+        found = first["found"]
+    if found:
+        return ready(es)
+    if found is None and quick:
+        return "Lo busco, señor; le aviso." if es else "Looking for it, sir."
+    return ("No hay un modelo real, señor: lo modelo yo y le aviso." if es and quick else
+            "Lo modelo y le aviso, señor." if es else
+            "No real model, sir: I'll build it and let you know." if quick else "Building it now, sir. I'll let you know.")
 
 
 # ---------- PC metrics out loud, and WhatsApp to your contacts (with a yes first) ----------
