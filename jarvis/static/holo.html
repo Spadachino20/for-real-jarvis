@@ -67,10 +67,10 @@ const { OrbitControls, GLTFLoader, DRACOLoader, MeshoptDecoder } = THREE;
 const KEY = "__KEY__", ES = document.documentElement.lang === "es";
 const T = ES ? {spin: "Girar", xray: "Rayos X", reset: "Centrar", list: "Galería", hint: "Arrastrá para girar · rueda para acercar · clic derecho para mover · doble clic para centrar",
                empty: "Pedile un holograma a JARVIS: «mostrame un holograma de un Toyota Corolla».", loading: "Materializando…", error: "No se pudo mostrar",
-               by: "por", built: "Construido por JARVIS", tris: "triángulos", size: "tamaño", tokens: "tokens del modelado", none: "Todavía no hay hologramas."}
+               by: "por", built: "Construido por JARVIS", tris: "triángulos", size: "tamaño", tokens: "tokens de ese pedido", none: "Todavía no hay hologramas."}
              : {spin: "Spin", xray: "X-ray", reset: "Center", list: "Gallery", hint: "Drag to turn · wheel to zoom · right-drag to pan · double-click to center",
                empty: "Ask JARVIS for a hologram: “show me a hologram of a Toyota Corolla”.", loading: "Materializing…", error: "Couldn't show it",
-               by: "by", built: "Built by JARVIS", tris: "triangles", size: "size", tokens: "modeling tokens", none: "No holograms yet."};
+               by: "by", built: "Built by JARVIS", tris: "triangles", size: "size", tokens: "tokens for that request", none: "No holograms yet."};
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 $("bSpin").textContent = T.spin; $("bXray").textContent = T.xray; $("bReset").textContent = T.reset; $("bList").textContent = T.list; $("hint").textContent = T.hint;
