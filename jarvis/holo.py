@@ -19,8 +19,6 @@ import zipfile
 from pathlib import Path
 from typing import Callable
 
-import httpx
-
 from . import settings
 
 BASE = settings.DATA / "holo"
@@ -105,6 +103,7 @@ def pick(query: str, results: list[dict], bad: set[str]) -> list[dict]:
 
 def _download(uid: str, token: str) -> Path:
     """The model's glb (or its glTF zip, unpacked) in data/holo/models/<uid>/. Returns the file to load."""
+    import httpx
     folder = BASE / "models" / uid
     if (folder / "model.glb").exists():
         return folder / "model.glb"
@@ -161,6 +160,7 @@ def find(query: str) -> dict:
     if not token:
         return {"error": "NO_TOKEN"}
     try:
+        import httpx  # here, not on top: the self-test runs without the PC's packages
         with httpx.Client(timeout=20) as c:
             r = c.get(f"{API}/search", params={"type": "models", "q": query, "downloadable": "true", "count": 24},
                       headers={"Authorization": f"Token {token}"})
