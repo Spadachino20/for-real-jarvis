@@ -3,8 +3,8 @@ name: jarvis-pc
 description: >
   Use for anything on the user's Windows PC: open or close programs (Microsoft Store apps too), control music
   (play, pause, next, what's playing) and volume, find and open files, play a YouTube video, open websites,
-  check how the PC is doing, read/copy the clipboard, type text where the cursor is, take a screenshot, and run
-  the user's modes ("work mode", "let's play X"). Examples: "open Spotify", "pause", "next song", "what's
+  check how the PC is doing, read/copy the clipboard, type text where the cursor is, take a screenshot, run
+  the user's modes ("work mode", "let's play X"), send him a WhatsApp, and move between his houses (light house / OpenClaw). Examples: "open Spotify", "pause", "next song", "what's
   playing?", "turn it up", "find my CV and open it", "play lofi on YouTube", "how's my PC?", "translate what I
   copied", "type: see you at 5", "work mode".
 ---
@@ -28,7 +28,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "{{JARVIS_HOME}}\skills\jarv
 | "turn it up / down", "mute" | `volume up` / `volume down` (5 steps = 10 %; add a number for more), `volume mute` |
 | fans, RGB lights, PC temperatures ("case fans to 40", "RGB blue", "how hot is the CPU") | not pc.ps1: `"{{JARVIS_HOME}}\.venv\Scripts\python.exe" "{{JARVIS_HOME}}\jarvis\hardware.py" "<the user's words>"` (the running JARVIS applies it and keeps its safety limits; never drive LibreHardwareMonitor / OpenRGB yourself, a fan set from another process goes back to automatic when it exits) |
 | "find the file X" | `find X` → paths (Windows index, ~1 s); then `open <path>` |
-| "send me … on WhatsApp", "WhatsApp me a summary" | `whatsapp-me '<text>'` → to his own chat (needs OpenClaw on); `\n` for each new line, all the details he asked for |
+| "send me … on WhatsApp", "WhatsApp me a summary" | `whatsapp-me '<text>'` → to his own chat (needs OpenClaw on), ~1 s; `\n` for each new line, all the details he asked for. Use this, not your own message tool, for his own chat: it's faster and keeps your conversation resumable |
+| "go back to the light house", "volvé a la casa liviana", "cerrá OpenClaw" / "mudate a OpenClaw" | `house light` / `house big` → the orb really moves you (you can't do it any other way). Never say you "passed it to the orb" without running this; after `house light`, answer in one short line: OpenClaw closes a few seconds later |
 | "play X on YouTube Music", "put on a Christmas playlist in YouTube Music" | `ytmusic X` → finds a playlist and plays it in his installed YouTube Music app (never plain YouTube); a link works too |
 | "open my X" and `open` didn't find it | `apps X` → the apps and shortcuts that match; then `open` the exact name or path |
 | press a button/tab/link in an app ("dale play", "next tab") | `click 'Play' [window]`; keys: `keys '{ENTER}'`, `keys '^l'` |

@@ -498,6 +498,21 @@ def message_reply(text: str, lang: str) -> str | None:
     return f"¿Le mando a {who}: «{what}»?" if es else f"Shall I send {who}: \"{what}\"?"
 
 
+def whatsapp_me(text: str) -> str | None:
+    """To his own WhatsApp chat (settings whatsapp_me) through the gateway connection the panel already has:
+    ~1 s, instead of starting OpenClaw's whole CLI (`openclaw message send`) for one message. Returns an error, or None."""
+    import uuid
+    me = str(settings.load().get("whatsapp_me", "")).strip()
+    if not me:
+        return 'Set your number first: "whatsapp_me": "+591..." in data\\settings.json.'
+    if not text.strip():
+        return "Empty message."
+    t0 = time.time()
+    r = gateway().call("send", {"to": me, "message": text, "channel": "whatsapp", "idempotencyKey": str(uuid.uuid4())}, timeout=30)
+    print(time.strftime("%H:%M:%S"), f"whatsapp-me: sent in {time.time() - t0:.2f}s ({r.get('messageId', '?')})")
+    return None
+
+
 # ---------- "show me": big answers go to the panel instead of being read aloud ----------
 
 _SHOW = re.compile(r"^\W*(?:jarvis\W+)?(?:mu[eé]strame|mostrame|show me|display)\b", re.I)
@@ -649,6 +664,24 @@ def models() -> dict:
     return {"current": current, "fallbacks": model.get("fallbacks", []), "allowed": allowed, "can_set": True}
 
 
+def _set_default_model(value: str) -> None:
+    """agents.defaults.model.primary in openclaw.json, off the panel's clock (the conversation already moved)."""
+    t0 = time.time()
+    try:
+        r = subprocess.run(["openclaw.cmd", "config", "set", "agents.defaults.model.primary", value], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=subprocess.CREATE_NO_WINDOW)
+        print(time.strftime("%H:%M:%S"), f"model: default {value} in {time.time() - t0:.1f}s" +
+              ("" if r.returncode == 0 else " FAILED: " + (r.stderr or r.stdout).strip()[-200:]))
+    except Exception as e:  # noqa: BLE001
+        print(time.strftime("%H:%M:%S"), "model: couldn't set the default:", e)
+    _cache.pop("models", None)
+
+
+def house_up() -> bool:
+    from . import house
+    return house.gateway_up()
+
+
 def control_info() -> dict:
     s = settings.load()
     from . import house
@@ -667,15 +700,17 @@ def control(action: str, value: str) -> str | None:
             settings.save("agent", {**settings.load()["agent"], "model": value})
             _cache.pop("models", None)
             return None
-        r = subprocess.run(["openclaw.cmd", "config", "set", "agents.defaults.model.primary", value], capture_output=True,
-                           text=True, encoding="utf-8", errors="replace", timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
-        _cache.pop("models", None); _cache.pop("main", None)
-        if r.returncode != 0:
-            return (r.stderr or r.stdout).strip()[-240:] or "openclaw config set failed."
-        try:  # a model picked in the chat (/model) pins the conversation: move it too, or nothing changes
-            gateway().call("sessions.patch", {"key": settings.load()["agent"]["session"], "model": value})
+        # The conversation first, through the gateway connection we already have: instant, and it's what JARVIS answers
+        # with. The default (other chats, cron) goes in the background: `openclaw config set` is a whole Node start
+        # (~10-20 s on Windows) and the panel used to wait for it before saying anything.
+        t0 = time.time()
+        try:
+            gateway().call("sessions.patch", {"key": settings.load()["agent"]["session"], "model": value}, timeout=10)
         except Exception as e:  # noqa: BLE001
-            return f"Default changed, but not this conversation: {e}"[:240]
+            return f"Couldn't change this conversation's model: {e}"[:240]
+        _cache.pop("models", None); _cache.pop("main", None)
+        print(time.strftime("%H:%M:%S"), f"model: conversation on {value} in {time.time() - t0:.2f}s")
+        _in_thread(lambda: _set_default_model(value))
         return None
     if action == "music" and value in ("play", "pause", "next", "previous"):
         _in_thread(lambda: (_ps("music", value), _cache.pop("music", None)))
@@ -683,11 +718,14 @@ def control(action: str, value: str) -> str | None:
         _ps("volume", value)
     elif action == "setting" and value in TOGGLES:
         settings.save(value, not settings.load()[value])
-    elif action == "house" and value in ("light", "big"):  # by hand, e.g. when Claude's limit runs out
+    elif action == "house" and value in ("light", "big", "light-soon"):  # by hand, e.g. when Claude's limit runs out
         from . import house
         if not settings.load().get("agent_openclaw"):
             return "Only one house: add agent_openclaw to data/settings.json."
-        _in_thread(house.to_light if value == "light" else house.to_big)
+        if value == "light-soon":  # asked from inside OpenClaw (pc.ps1 house light): let him answer before closing it
+            _in_thread(lambda: (time.sleep(8), house.to_light("he asked you to come back to it, OpenClaw is closed", tell=True)))
+        else:
+            _in_thread(house.to_light if value == "light" else house.to_big)
         _cache.pop("models", None); _cache.pop("agent", None)
     elif action == "restart_agent":
         return None if brain.restart(by_hand=True) else "Set agent.restart_command in data/settings.json first (how your agent starts)."
@@ -828,6 +866,8 @@ def start(orb: Callable[[], dict]) -> str | None:
                     error = reply if reply else (send_chat(text) if text else "Empty message.")  # the reply shows as a toast
                 elif path == "/api/control":
                     error = control(str(data.get("action", "")), str(data.get("value", "")))
+                elif path == "/api/whatsapp-me":  # pc.ps1 whatsapp-me: the fast way, while OpenClaw is up
+                    error = whatsapp_me(str(data.get("text", ""))[:6000]) if house_up() else "OpenClaw is closed (light house)."
                 elif path == "/api/task":
                     task = TASKS.get(str(data.get("task", "")))
                     error = send_chat(task) if task else "Unknown task."
@@ -851,6 +891,10 @@ def start(orb: Callable[[], dict]) -> str | None:
     except OSError as e:
         print(f"Panel: couldn't open port {PORT}: {e}")
         return None
+    try:  # so pc.ps1 (your agent's PC shortcuts) can ask the orb for things: WhatsApp in ~1 s, changing houses
+        (settings.DATA / "panel.key").write_text(KEY, encoding="utf-8")
+    except OSError as e:
+        print("Panel: couldn't write data/panel.key:", e)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return f"http://127.0.0.1:{PORT}"
 
