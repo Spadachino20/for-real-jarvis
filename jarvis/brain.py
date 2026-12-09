@@ -326,10 +326,13 @@ def tokens_of(data: dict) -> dict:
     return {"input": int(i), "output": int(o), "total": int(i + o), "cached": int(c)} if i or o else {}
 
 
-def ask(content, timeout: int = 300, session: str | None = None, usage: dict | None = None, about: str | None = None) -> str:
+def ask(content, timeout: int = 300, session: str | None = None, usage: dict | None = None, about: str | None = None,
+        workdir: str | None = None) -> str:
     """session: another conversation of your agent (background tasks), so the main one stays free.
     usage: a dict that gets the tokens the answer took ({"input", "output", "total"}) when the agent says.
-    about: his own words, to pick the model by (a task's instructions saying "compare" aren't him asking for a hard one)."""
+    about: his own words, to pick the model by (a task's instructions saying "compare" aren't him asking for a hard one).
+    workdir: claude-cli side tasks run there instead of his workspace (a light folder: SOUL, MEMORY and the rest are
+    read again at every step, ~25k tokens each time)."""
     import httpx
     a = _agent()
     if a["kind"] == "claude-cli":
@@ -338,7 +341,7 @@ def ask(content, timeout: int = 300, session: str | None = None, usage: dict | N
             import os
             fmt = ["--output-format", "json"] if usage is not None else []
             r = subprocess.run(_claude(a) + fmt + ["--no-session-persistence", "--model", _model(a, (about if about is not None else text) if session != "memory" else "")], input=text,
-                               cwd=a.get("workspace") or None, capture_output=True, env={**os.environ, "JARVIS_SIDE_TASK": "1"},
+                               cwd=workdir or a.get("workspace") or None, capture_output=True, env={**os.environ, "JARVIS_SIDE_TASK": "1"},
                                text=True, encoding="utf-8", timeout=timeout,
                                creationflags=subprocess.CREATE_NO_WINDOW)
             if usage is None:
