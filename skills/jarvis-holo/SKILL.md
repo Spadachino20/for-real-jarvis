@@ -4,6 +4,7 @@ description: >
   Use when the user asks to SEE something in 3D: a hologram, projection, 3D model, 3D drawing or 3D chart, Iron Man
   style, in Spanish or English. Examples: "haceme un holograma de un Toyota Corolla", "hacé una proyección de un
   Corolla", "mostrame en 3D el motor de un auto", "dibujame un átomo en 3D", "un gráfico 3D de mis gastos",
+  "hacé el modelo del DeLorean", "modelame un Ferrari", "una maqueta de la torre Eiffel",
   "make me a hologram of a Boeing 747", "show me the solar system in 3D". It appears in the panel's Holo view,
   glowing in the orb's color, and he turns it with the mouse.
 ---
@@ -117,6 +118,10 @@ export default function build(THREE, kit) {
 
 ## Rules
 
+- ONLY the Holo view, through `pc.ps1 holo` / `holo-file`. Never write an HTML page, a three.js file of your own
+  or anything else, and never open the browser for it: that is not a hologram and he can't keep it.
+- Tokens cost him: a real Sketchfab model is the cheap path (one `holo`, no pictures, no compare rounds). Build and
+  compare only when no real model fits, and stop at 2 rounds.
 - When he asks by voice, run it and answer in one short line; the view speaks for itself.
 - `holo-snap` pictures are for you to look at; never send them to him unless he asks.
 - He moves it with the mouse: drag to turn, wheel to zoom, double-click to center; "Rayos X" shows the inside.
