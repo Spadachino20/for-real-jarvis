@@ -40,7 +40,9 @@ DEFAULTS = {
     "clap_threshold": 0.35,                    # how loud a clap must be (0-1); raise it if JARVIS reacts to noises
     "fillers": True,                           # "Right away, sir" while the agent thinks, so it feels instant
     # Temperatures, fans and RGB in the panel (jarvis/hardware.py): LibreHardwareMonitor's web server + OpenRGB's SDK server
-    "hardware": {"lhm_url": "http://127.0.0.1:8085", "lhm_user": "", "lhm_password": "", "openrgb": "127.0.0.1:6742",
+    "hardware": {"lhm_url": "http://127.0.0.1:8085", "lhm_user": "", "lhm_password": "",
+                 "lhm_config": "",             # path to LibreHardwareMonitor.config: LHM 0.9.x changes its password on every restart, read it there
+                 "openrgb": "127.0.0.1:6742",
                  "fan_min": 30,                # JARVIS never sets a fan below this %
                  "fan_guard_c": 85},           # CPU this hot (°C) = every fan back to automatic at once
     "vocabulary": "Jarvis, Spotify, YouTube, Chrome, WhatsApp, OpenClaw, Claude.",

@@ -52,10 +52,24 @@ def _num(text) -> float | None:
 
 # ---------- LibreHardwareMonitor: temperatures, fans, fan control ----------
 
+def _lhm_password(c: dict) -> str:
+    """LHM 0.9.x saves SHA256(password) on exit and hashes that again on load, so its password changes on every
+    restart. While it runs, its .config holds the one it accepts: read it there when settings say where."""
+    if path := c.get("lhm_config"):
+        try:
+            with open(path, encoding="utf-8") as f:
+                m = re.search(r'key="authenticationPassword"\s+value="([^"]*)"', f.read())
+            if m:
+                return m.group(1)
+        except OSError:
+            pass
+    return c.get("lhm_password", "")
+
+
 def _lhm(path: str, params: dict | None = None, timeout: float = 2.5):
     import httpx
     c = conf()
-    auth = (c["lhm_user"], c["lhm_password"]) if c.get("lhm_user") else None
+    auth = (c["lhm_user"], _lhm_password(c)) if c.get("lhm_user") else None
     r = httpx.get(c["lhm_url"].rstrip("/") + path, params=params, auth=auth, timeout=timeout)
     r.raise_for_status()
     return r.json()
@@ -106,12 +120,11 @@ def sensors() -> dict:
 def _send(control_id: str, value: float | None) -> str | None:
     """One fan to `value` % (None = back to automatic). Returns an error, or None."""
     try:
-        r = _lhm("/Sensor", {"action": "Set", "id": control_id, "value": "null" if value is None else f"{value:.0f}"})
-        if value is None and r.get("result") != "ok":  # some versions only take ResetToDefault
-            r = _lhm("/Sensor", {"action": "ResetToDefault", "id": control_id})
+        # value=null = Control.SetDefault() (back to the BIOS), which can take LHM a few seconds
+        r = _lhm("/Sensor", {"action": "Set", "id": control_id, "value": "null" if value is None else f"{value:.0f}"}, timeout=8)
     except Exception as e:  # noqa: BLE001
         return f"LibreHardwareMonitor: {type(e).__name__}"
-    if r.get("result") != "ok":
+    if r.get("result", "ok") != "ok":  # 0.9.6 answers {} when it worked; errors come as HTTP 500
         return f"LibreHardwareMonitor: {r.get('message') or r}"[:200]
     if value is None:
         _manual.pop(control_id, None)
@@ -140,7 +153,7 @@ def release_all() -> None:
         held = set()
     for i in held | set(_manual):
         try:
-            _lhm("/Sensor", {"action": "Set", "id": i, "value": "null"}, timeout=1.5)
+            _lhm("/Sensor", {"action": "Set", "id": i, "value": "null"}, timeout=5)
         except Exception:  # noqa: BLE001
             pass  # LHM closed: it already gave them back itself
         _manual.pop(i, None)

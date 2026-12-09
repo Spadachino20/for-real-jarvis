@@ -251,8 +251,9 @@ tu marca (Armoury Crate / Aura, Fan Xpert, iCUE…) maneja los mismos chips y pi
 JARVIS. Por voz: *"qué temperatura tiene la CPU"*, *"poné el RGB en rojo"*, *"ventiladores al 50 por ciento"*, *"ventiladores en automático"*.
 Cerrar JARVIS (o que se caiga) devuelve todos los ventiladores a automático. Seguridad al instalarlos: usá versiones nuevas
 (traen el driver PawnIO; las viejas usan WinRing0, que Windows Defender marca), activá la autenticación del servidor web de
-LHM (y poné usuario y contraseña en `hardware.lhm_user` / `lhm_password`) o bloqueá el puerto 8085 en el firewall, porque
-los dos servidores escuchan en toda tu red, y dejá la RAM fuera de OpenRGB salvo que esté en su lista de compatibles.
+LHM (usuario en `hardware.lhm_user`; LHM 0.9.x cambia su contraseña en cada reinicio, así que poné en `hardware.lhm_config`
+la ruta de su `LibreHardwareMonitor.config` y JARVIS la lee de ahí) y bloqueá los puertos 8085 y 6742 en el firewall,
+porque LHM escucha en toda tu red aunque le pidas 127.0.0.1, y dejá la RAM fuera de OpenRGB salvo que esté en su lista de compatibles.
 
 Tokens, Automatizaciones, Sesiones y Logs vienen del gateway de OpenClaw; con Hermes esas secciones lo avisan.
 El panel solo responde en esta PC, y sus botones necesitan una clave que cambia en cada arranque, así que ninguna
