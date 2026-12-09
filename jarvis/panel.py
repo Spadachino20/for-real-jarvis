@@ -825,6 +825,7 @@ def start(orb: Callable[[], dict]) -> str | None:
     from . import hardware
     if hardware.HELD.exists():  # the last JARVIS died holding fans down: back to automatic
         _in_thread(hardware.release_all)
+    _in_thread(hardware.restore_lights)  # the colors you last chose, after a restart
     hardware.serve_requests()  # your agent's fan / RGB asks (python jarvis/hardware.py "<words>")
 
     class Handler(BaseHTTPRequestHandler):
