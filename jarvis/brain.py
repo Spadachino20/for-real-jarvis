@@ -317,11 +317,13 @@ def tokens_of(data: dict) -> dict:
     if per:
         i = sum((m.get("inputTokens") or 0) + (m.get("cacheReadInputTokens") or 0) + (m.get("cacheCreationInputTokens") or 0) for m in per)
         o = sum(m.get("outputTokens") or 0 for m in per)
+        c = sum(m.get("cacheReadInputTokens") or 0 for m in per)
     else:
         u = data.get("usage") or {}
         i = (u.get("input_tokens") or u.get("prompt_tokens") or 0) + (u.get("cache_read_input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0)
         o = u.get("output_tokens") or u.get("completion_tokens") or 0
-    return {"input": int(i), "output": int(o), "total": int(i + o)} if i or o else {}
+        c = u.get("cache_read_input_tokens") or (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+    return {"input": int(i), "output": int(o), "total": int(i + o), "cached": int(c)} if i or o else {}
 
 
 def ask(content, timeout: int = 300, session: str | None = None, usage: dict | None = None) -> str:

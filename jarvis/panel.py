@@ -449,15 +449,35 @@ def background_reply(text: str, lang: str, done: Callable[[str, str], None]) -> 
 # ---------- holograms: "haceme un holograma de un Corolla" -> modeled in the background, he says when it's ready ----------
 
 _HOLO = re.compile(r"holo?gram|proyecci[oó]n|(?:modelo|dibujo|gr[aá]fico|maqueta|render|model|drawing|chart)s? (?:en |in )?3\s?d\b|"
-                   r"\b3\s?d (?:model|drawing|chart|render)|\b(?:en|in) 3\s?d\b|tridimensional", re.I)
+                   r"\b3\s?d (?:model|drawing|chart|render)|\b(?:en|in) 3\s?d\b|tridimensional|\bmaqueta|"
+                   # "hacé el modelo del DeLorean", "modelame un Ferrari", "build a model of a Ferrari" (not "a business model")
+                   r"\b(?:hac[eé]|haceme|hazme|haz|cre[aá]|cr[eé]ame|arm[aá]|armame|mostr[aá]me|muestra(?:me)?|make|build|show me)\s+(?:me\s+)?"
+                   r"(?:un|una|el|la|a|the)?\s*(?:modelo|model)\s+(?:de[l]?|of)\s+(?!(?:negocio|negocios|datos|lenguaje|ia|ai|business|data|language)\b)|"
+                   r"\bmodel[aá](?:me)?\s+(?:un|una|el|la)\b", re.I)
+# what to look for: the request without "Jarvis, haceme un holograma de un ..." around it
+_HOLO_WORDS = re.compile(r"\b(?:jarvis|por favor|please|s[eé]ñor|sir|hac[eé]|haceme|hazme|haz|cre[aá]|cr[eé]ame|arm[aá]|armame|"
+                         r"mostr[aá](?:me)?|muestra(?:me)?|ense[nñ][aá]me|pon[eé]|ponme|poneme|quiero|quisiera|ver|make|build|show|"
+                         r"me|give|create|model[aá](?:me)?|can you|could you|pod[eé]s|puedes|"
+                         r"holo?gramas?|holograms?|proyecci[oó]n|modelos?|models?|dibujos?|drawings?|gr[aá]ficos?|charts?|maquetas?|renders?|"
+                         r"en 3\s?d|in 3\s?d|3\s?d|tridimensional(?:es)?|"
+                         r"un|una|unos|el|la|los|las|del|de|of|a|an|the|for|para|mi|my)\b", re.I)
+
+
+def holo_subject(text: str) -> str:
+    """'Jarvis, haceme un holograma de un Audi R8 por favor' -> 'Audi R8'."""
+    rest = _HOLO_WORDS.sub(" ", re.sub(r"[¿?¡!.,:;\"']", " ", text))
+    return " ".join(rest.split())[:80]
+
+
 _holo_bg = {"busy": False}
 announce: dict = {"done": None}  # the orb's "say this when you're free" (set by __main__), for requests typed in the panel
 
 HOLO_TASK = ("[HOLOGRAM TASK - in the background: he is doing something else and gets told when it's ready. Use your "
-             "jarvis-holo skill and go through ALL its steps in order until the Holo view really shows it and it looks "
-             "right: real model first (holo), check it's the right thing; else get reference photos and the real "
-             "measurements, build it from them with the kit (holo-file), and compare holo-snap pictures with photos from the same angles (side, front, 3/4 front and rear) "
-             "for at least 2 rounds of fixes. Then answer with ONE short sentence to be read aloud, in the "
+             "jarvis-holo skill. The Holo view ONLY, through pc.ps1 holo / holo-file: never write an HTML page, never "
+             "open the browser. {tried}Real model first: `holo` with an English name (try 2-3 names, check it's the right "
+             "thing). Only if no real model fits, build it with the kit (holo-file) from reference photos and real "
+             "measurements, and compare holo-snap pictures with photos from the same angles; 2 rounds of fixes are enough. "
+             "Keep it short: every step costs tokens. Then answer with ONE short sentence to be read aloud, in the "
              "SAME language as his request (\"Listo, señor: el Toyota Corolla ya está en el holograma.\" / \"Done, sir: "
              "the Toyota Corolla hologram is ready.\"), a blank line, and what you showed (model and author, or that you built it).]\n")
 
@@ -474,8 +494,19 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
 
     def work() -> None:
         try:
+            what, tried = holo_subject(text), ""
+            if what and not re.search(r"gr[aá]fic|chart|graph|datos|\bdata\b|estad[ií]st|ventas|gastos|sales", text, re.I):  # a real model straight from Sketchfab: no agent, no tokens, a few seconds
+                got = holo.post({"query": what, "strict": True}, open_holo, lang)
+                if got.get("ok"):
+                    title = re.search(r"'([^']+)'", got.get("said") or "")
+                    name = title.group(1) if title else what
+                    tell((f"Listo, señor: el {name} ya está en el holograma." if es else f"Done, sir: the {name} hologram is ready."),
+                         (got.get("said") or "") + "\n\n" + ("Tokens: 0 (modelo real de Sketchfab, sin usar al agente)." if es
+                                                            else "Tokens: 0 (a real Sketchfab model, no agent needed)."))
+                    return
+                tried = f"Sketchfab already had nothing for '{what}' ({(got.get('error') or '')[:80]}). "
             before, used = holo.newest(), {}
-            answer = brain.ask(HOLO_TASK + text, timeout=1800, session=brain.side("holo"), usage=used)
+            answer = brain.ask(HOLO_TASK.format(tried=tried) + text, timeout=1800, session=brain.side("holo"), usage=used)
             holo.spent(before, used)  # what it cost, always: on the hologram and under the answer
             cost = holo.tokens_line(used, es) or ("Tokens: el agente no los informó." if es else "Tokens: the agent didn't report them.")
             tell(answer.split("\n\n")[0].strip(), answer + "\n\n" + cost)

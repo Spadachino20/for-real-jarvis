@@ -98,8 +98,11 @@ def tokens_line(tokens: dict, es: bool) -> str:
     if not tokens:
         return ""
     f = (lambda n: f"{n:,}".replace(",", ".")) if es else (lambda n: f"{n:,}")
-    return (f"Modelado: {f(tokens['total'])} tokens ({f(tokens['input'])} de entrada, {f(tokens['output'])} de salida)" if es
-            else f"Modeling: {f(tokens['total'])} tokens ({f(tokens['input'])} in, {f(tokens['output'])} out)")
+    c = tokens.get("cached") or 0
+    return (f"Modelado: {f(tokens['total'])} tokens ({f(tokens['input'])} de entrada, {f(tokens['output'])} de salida"
+            + (f"; {f(c)} releídos de caché, que cuestan ~10 %" if c else "") + ")" if es
+            else f"Modeling: {f(tokens['total'])} tokens ({f(tokens['input'])} in, {f(tokens['output'])} out"
+            + (f"; {f(c)} re-read from cache, ~10 % of the price" if c else "") + ")")
 
 
 def _token() -> str:
@@ -175,8 +178,15 @@ def _download(uid: str, token: str) -> Path:
     return gltf[0]
 
 
-def find(query: str) -> dict:
-    """A real model of `query` from Sketchfab, shown. {"entry": ...} or {"error": "..."} that tells the agent what to do."""
+def names_all(query: str, r: dict) -> bool:
+    """Every word asked for is in the model's name or tags ("audi r8" -> an Audi R8, not any Audi)."""
+    text = _norm(r.get("name", "") + " " + " ".join(t.get("name", "") for t in r.get("tags") or [])).split()
+    return all(w in text for w in _norm(query).split() if len(w) > 1)
+
+
+def find(query: str, strict: bool = False) -> dict:
+    """A real model of `query` from Sketchfab, shown. {"entry": ...} or {"error": "..."} that tells the agent what to do.
+    strict: only a model whose name says every word asked for (the quick path without the agent, who can't check it)."""
     query = query.strip()[:120]
     if not query:
         return {"error": "Say what to show: holo <thing in English>."}
@@ -197,7 +207,7 @@ def find(query: str) -> dict:
     except Exception as e:  # noqa: BLE001
         return {"error": f"Sketchfab search failed ({type(e).__name__}: {e})"[:200]}
     tried = []
-    for m in pick(query, results, bad)[:3]:
+    for m in [m for m in pick(query, results, bad) if not strict or names_all(query, m)][:3]:
         try:
             file = _download(m["uid"], token)
         except Exception as e:  # noqa: BLE001
@@ -298,7 +308,7 @@ def post(data: dict, open_view: Callable[[], None], lang: str = "en") -> dict:
         return snapped(int(data["snapped"]), data.get("images") or {})
     if data.get("snap"):
         return snap(open_view)
-    out = built(str(data["file"]), str(data.get("title") or "")) if data.get("file") else find(str(data.get("query") or ""))
+    out = built(str(data["file"]), str(data.get("title") or "")) if data.get("file") else find(str(data.get("query") or ""), bool(data.get("strict")))
     err = out.get("error")
     if err == "NO_TOKEN":
         return {"ok": False, "error": "no token", "said": (
@@ -341,6 +351,7 @@ if __name__ == "__main__":  # self-test (no network): picking, paths, scenes
            {"uid": "d", "name": "Honda Civic", "faceCount": 90_000, "likeCount": 2000}]
     assert [r["uid"] for r in pick("Toyota Corolla", res, set())][:2] == ["b", "d"], pick("Toyota Corolla", res, set())
     assert pick("toyota corolla", res, {"b"})[0]["uid"] != "b"
+    assert names_all("Toyota Corolla", res[1]) and not names_all("Toyota Corolla", res[3]) and not names_all("audi r8", res[1])
     with tempfile.TemporaryDirectory() as d:
         BASE = Path(d) / "holo"
         INDEX = BASE / "index.json"
