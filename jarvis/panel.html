@@ -295,7 +295,7 @@
     <hr>
     <button data-go="control"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span data-t="control">Control</span></button>
     <button data-go="pc"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>PC</span></button>
-    <button data-go="hardware"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 1-7 4-7 2 0 2 3 0 5l-4 2M14 12c4 0 7 1 7 4 0 2-3 2-5 0l-2-4M12 14c0 4-1 7-4 7-2 0-2-3 0-5l4-2M10 12c-4 0-7-1-7-4 0-2 3-2 5 0l2 4"/></svg><span data-t="hardware">Hardware</span></button>
+    <button data-go="hardware"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 1-7 4-7 2 0 2 3 0 5l-4 2M14 12c4 0 7 1 7 4 0 2-3 2-5 0l-2-4M12 14c0 4-1 7-4 7-2 0-2-3 0-5l4-2M10 12c-4 0-7-1-7-4 0-2 3-2 5 0l2 4"/></svg><span data-t="hwtitle">Hardware</span></button>
     <button data-go="tokens"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span data-t="tokens">Tokens</span></button>
     <button data-go="sessions"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span data-t="sessions">Sessions</span></button>
     <hr>
@@ -435,7 +435,7 @@
     </section>
 
     <section class="section" id="hardware">
-      <h1 data-t="hardware">Hardware</h1>
+      <h1 data-t="hwtitle">Hardware</h1>
       <p class="lead" data-t="hwlead">Temperatures, fans and RGB lights.</p>
       <div class="grid">
         <div class="card s6"><div class="label"><span data-t="temps">Temperatures</span><small id="hwCpu"></small></div><div id="hwTemps" class="empty">…</div></div>
@@ -518,7 +518,7 @@ const T = {
     playing: "playing", paused: "paused", stopped: "stopped", free: "free",
     latency: "Voice latency", latencysub: "last 14", stmic: "Mic (end of phrase)", stunderstand: "Transcription", stagent: "Agent (1st sentence)",
     sttts: "Voice (TTS)", lasttime: "last", slowest: "slowest", totalvoice: "from your last word to his first", nolatency: "Talk to him once and the stages show up here.",
-    hardware: "Hardware", hwlead: "Temperatures, fans and RGB lights.", temps: "Temperatures", fans: "Fans", lights: "RGB lights",
+    hwtitle: "Hardware", hwlead: "Temperatures, fans and RGB lights.", temps: "Temperatures", fans: "Fans", lights: "RGB lights",
     nolhm: "To see temperatures and move the fans: install LibreHardwareMonitor, open it as administrator and turn on Options > Remote Web Server > Run (port 8085). Tip: also Options > Run On Windows Startup.",
     noopenrgb: "To change the lights: install OpenRGB, open it and press Start Server in its SDK Server tab (port 6742). Close the brand's lighting app first (Armoury Crate / Aura, iCUE…): they fight over the LEDs.",
     nolib: "Install openrgb-python in JARVIS's .venv (it's in requirements.txt).",
@@ -562,7 +562,7 @@ const T = {
     playing: "sonando", paused: "en pausa", stopped: "detenida", free: "libres",
     latency: "Latencia de voz", latencysub: "últimas 14", stmic: "Mic (fin de frase)", stunderstand: "Transcripción", stagent: "Agente (1ª frase)",
     sttts: "Voz (TTS)", lasttime: "última", slowest: "la más lenta", totalvoice: "de tu última palabra a la primera de él", nolatency: "Hablale una vez y acá aparecen las etapas.",
-    hardware: "Hardware", hwlead: "Temperaturas, ventiladores y luces RGB.", temps: "Temperaturas", fans: "Ventiladores", lights: "Luces RGB",
+    hwtitle: "Hardware", hwlead: "Temperaturas, ventiladores y luces RGB.", temps: "Temperaturas", fans: "Ventiladores", lights: "Luces RGB",
     nolhm: "Para ver temperaturas y mover los ventiladores: instalá LibreHardwareMonitor, abrilo como administrador y activá Options > Remote Web Server > Run (puerto 8085). Tip: también Options > Run On Windows Startup.",
     noopenrgb: "Para cambiar las luces: instalá OpenRGB, abrilo y apretá Start Server en la pestaña SDK Server (puerto 6742). Cerrá antes la app de luces de la marca (Armoury Crate / Aura, iCUE…): se pelean por los LEDs.",
     nolib: "Instalá openrgb-python en el .venv de JARVIS (está en requirements.txt).",
