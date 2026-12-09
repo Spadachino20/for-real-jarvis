@@ -201,7 +201,7 @@ function holoify(root) {
 }
 const gltf = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath("/static/three/draco/")).setMeshoptDecoder(MeshoptDecoder);
 const kit = {  // helpers for scenes the agent writes (cars, smooth bodies, wheels, charts, labels): skills/jarvis-holo
-  color: COLOR, car: KIT.car, loft: KIT.loft, wheel: KIT.wheel, curve: KIT.curve,
+  color: COLOR, car: KIT.car, loft: KIT.loft, onSurface: KIT.onSurface, wheel: KIT.wheel, curve: KIT.curve,
   label(text, {size = 0.12, color} = {}) {
     const c = document.createElement("canvas"), g = c.getContext("2d"), px = 64;
     g.font = `600 ${px}px "Segoe UI", sans-serif`; c.width = Math.ceil(g.measureText(text).width) + 24; c.height = px + 24;
@@ -221,7 +221,7 @@ async function load(item) {
   if (!obj || !obj.isObject3D) throw new Error("build() must return a THREE.Group or another Object3D");
   return obj;
 }
-let showing = 0, list = [], seen = 0, good = null;
+let showing = 0, list = [], seen = 0, good = null, snapSeen = null;
 function caption(item) {
   $("title").textContent = item ? item.title : ""; $("meta").innerHTML = !item ? "" : item.kind === "model"
     ? `${T.by} ${esc(item.credit)} · ${esc(item.license)} · <a href="${esc(item.url)}" target="_blank" rel="noopener">Sketchfab</a>` : esc(T.built);
@@ -259,6 +259,7 @@ async function poll() {
   try {
     const d = await (await fetch("/api/holo", {cache: "no-store"})).json();
     list = d.list || [];
+    if (d.snapping && d.snap !== snapSeen) { snapSeen = d.snap; setTimeout(snapViews, holo && d.id === seen ? 300 : 4000); }  // asked for pictures
     if (d.id !== seen) {  // something new: the newest is what was just asked for
       const first = seen === 0; seen = d.id;
       const item = list.find((i) => i.n === d.id);
@@ -270,6 +271,33 @@ async function poll() {
   setTimeout(poll, 1200);
 }
 poll();
+
+/* ---------- pictures for the agent: flat side / front / top views (like a blueprint) and a 3/4 one ---------- */
+function snapViews() {
+  if (!holo) return;
+  const box = new THREE.Box3().setFromObject(holo), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+  const w = renderer.domElement.width, h = renderer.domElement.height, aspect = w / h, images = {};
+  const keep = [base.visible, dust.visible]; base.visible = dust.visible = false;
+  const reveal = uni.uReveal.value; uni.uReveal.value = 1.2;
+  const flat = (from, up, a, b) => {  // a, b: the sizes seen across and up
+    const half = Math.max(a / aspect, b) * 0.58, cam = new THREE.OrthographicCamera(-half * aspect, half * aspect, half, -half, 0.01, 100);
+    cam.position.copy(c).add(from); cam.up.copy(up); cam.lookAt(c); return cam;
+  };
+  const views = {
+    side: flat(new THREE.Vector3(0, 0, 20), new THREE.Vector3(0, 1, 0), s.x, s.y),
+    front: flat(new THREE.Vector3(20, 0, 0), new THREE.Vector3(0, 1, 0), s.z, s.y),
+    rear: flat(new THREE.Vector3(-20, 0, 0), new THREE.Vector3(0, 1, 0), s.z, s.y),
+    top: flat(new THREE.Vector3(0, 20, 0), new THREE.Vector3(-1, 0, 0), s.z, s.x),
+    threequarter: camera,
+  };
+  for (const [name, cam] of Object.entries(views)) {
+    if (name === "threequarter") { camera.position.copy(home.pos); controls.target.copy(home.target); controls.update(); }
+    renderer.render(scene, cam);
+    images[name] = renderer.domElement.toDataURL("image/jpeg", 0.85);
+  }
+  base.visible = keep[0]; dust.visible = keep[1]; uni.uReveal.value = reveal;
+  post({snapped: snapSeen, images});
+}
 
 /* ---------- controls ---------- */
 const press = (b, on) => b.setAttribute("aria-pressed", on);

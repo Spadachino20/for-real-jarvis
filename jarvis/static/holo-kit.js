@@ -71,7 +71,7 @@ export function loft(sections, {round = 3, lines = true} = {}) {
   const y0 = k((s) => s.bottom), y1 = k((s) => s.top), w = k((s) => s.width / 2), r = k((s) => s.round ?? round), p = k((s) => s.pinch ?? 1);
   const at = (t) => ({x: x0 + t * L, y0: y0(t), y1: Math.max(y1(t), y0(t) + 1e-3), w: Math.max(w(t), 1e-3), round: r(t), belt: (y0(t) + y1(t)) / 2, pinch: p(t)});
   const {geometry, rings} = sweep(at);
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial()); mesh.userData.edges = false;
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({side: THREE.DoubleSide})); mesh.userData.edges = false;
   if (lines) contour(mesh, rings, 14);
   return mesh;
 }
@@ -85,6 +85,16 @@ function contour(mesh, rings, every) {  // section rings and a few long lines: t
     mesh.add(line(rings.map((s) => { const [z, y] = section(s, a); return new THREE.Vector3(s.x, y, z); }), 0.18));
     mesh.add(line(rings.map((s) => { const [z, y] = section(s, Math.PI - a); return new THREE.Vector3(s.x, y, z); }), 0.18));
   }
+}
+
+/** kit.onSurface(object, x, y, side): the point where a line across z at (x, y) meets the object's outside,
+ *  from the +z side (side = 1) or the -z side (-1). null if it misses. For drawing lines that hug any body. */
+export function onSurface(object, x, y, side = 1, lift = 0.006) {
+  object.updateMatrixWorld(true);
+  const meshes = []; object.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  const ray = new THREE.Raycaster(new THREE.Vector3(x, y, side * 50), new THREE.Vector3(0, 0, -side));
+  const hit = ray.intersectObjects(meshes, false)[0];
+  return hit ? hit.point.clone().add(new THREE.Vector3(0, 0, side * lift)) : null;
 }
 
 /** kit.wheel(diameter, width, {spokes}): tire, rim with spokes, brake disc. Axis along z, centered. */

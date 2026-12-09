@@ -33,6 +33,7 @@ TYPES = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".bin": "appli
 _lock = threading.Lock()
 _reports: dict[int, dict] = {}   # what the view said about each hologram: {"ok": True, "tris": n} or {"error": "..."}
 _reported = threading.Condition()
+_snap = {"n": 0, "files": None}   # a request for pictures of the current hologram (side, front, top, 3/4), and the answer
 
 
 def _index() -> list[dict]:
@@ -55,7 +56,8 @@ def current_id() -> int:
 def state() -> dict:
     """What the Holo view shows: the newest hologram first, and the last ones for its gallery."""
     items = [i for i in _index() if not i.get("error")]
-    return {"current": items[0] if items else None, "list": items[:30], "id": current_id()}
+    return {"current": items[0] if items else None, "list": items[:30], "id": current_id(), "snap": _snap["n"],
+            "snapping": _snap["files"] is None and time.time() - _snap.get("at", 0) < 30}
 
 
 def _norm(q: str) -> str:
@@ -216,6 +218,42 @@ def report(n: int, data: dict) -> None:
             _save(items)
 
 
+def snap(open_view: Callable[[], None]) -> dict:
+    """Pictures of what the Holo view shows, from the side, front, top (flat, like a blueprint) and 3/4, so the agent
+    can lay them next to photos of the real thing and fix what's off."""
+    with _reported:
+        _snap.update(n=_snap["n"] + 1, files=None, at=time.time())
+        n = _snap["n"]
+    open_view()
+    end = time.time() + 30
+    with _reported:
+        while _snap["files"] is None and time.time() < end:
+            _reported.wait(end - time.time())
+        files = _snap["files"] if _snap["n"] == n else None
+    if not files:
+        return {"ok": False, "error": "no view", "said": "NO pictures: the Holo view didn't answer (is the panel open?)."}
+    return {"ok": True, "error": None, "said": "Pictures of the hologram (look at each, compare with the real thing): " + " | ".join(files)}
+
+
+def snapped(n: int, images: dict) -> dict:
+    """The Holo view's pictures: saved as data/holo/snaps/<view>.jpg."""
+    import base64
+    folder = BASE / "snaps"
+    folder.mkdir(parents=True, exist_ok=True)
+    files = []
+    for view, url in list(images.items())[:6]:
+        if not re.fullmatch(r"[a-z0-9-]{1,20}", str(view)) or not str(url).startswith("data:image/"):
+            continue
+        path = folder / f"{view}.jpg"
+        path.write_bytes(base64.b64decode(str(url).split(",", 1)[1]))
+        files.append(f"{view}: {path}")
+    with _reported:
+        if n == _snap["n"]:
+            _snap["files"] = files
+        _reported.notify_all()
+    return {"ok": True, "error": None}
+
+
 def _wait(n: int, timeout: float) -> dict | None:
     end = time.time() + timeout
     with _reported:
@@ -230,6 +268,10 @@ def post(data: dict, open_view: Callable[[], None], lang: str = "en") -> dict:
     if "report" in data:
         report(int(data["report"]), data)
         return {"ok": True, "error": None}
+    if "snapped" in data:
+        return snapped(int(data["snapped"]), data.get("images") or {})
+    if data.get("snap"):
+        return snap(open_view)
     out = built(str(data["file"]), str(data.get("title") or "")) if data.get("file") else find(str(data.get("query") or ""))
     err = out.get("error")
     if err == "NO_TOKEN":
@@ -263,6 +305,7 @@ def file(rel: str) -> tuple[bytes, str] | None:
 
 
 if __name__ == "__main__":  # self-test (no network): picking, paths, scenes
+    import base64
     import sys
     import tempfile
     sys.stdout.reconfigure(encoding="utf-8")
@@ -288,4 +331,8 @@ if __name__ == "__main__":  # self-test (no network): picking, paths, scenes
         assert state()["current"]["title"] == "Otra" and current_id() == 2
         settings.load = lambda: {}  # no token: the agent is told to build it
         assert "Build it yourself" in post({"query": "toyota corolla"}, lambda: None)["said"]
+        dot = "data:image/jpeg;base64," + base64.b64encode(b"jpg").decode()
+        threading.Timer(0.2, lambda: post({"snapped": 1, "images": {"side": dot, "../x": dot}}, lambda: None)).start()
+        r = post({"snap": True}, lambda: None)
+        assert r["ok"] and "side:" in r["said"] and "x.jpg" not in r["said"], r
     print("holo ok")

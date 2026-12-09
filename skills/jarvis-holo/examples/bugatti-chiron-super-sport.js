@@ -1,28 +1,100 @@
+// Bugatti Chiron Super Sport (2021): 4.733 m long (longtail), 2.038 m wide, 1.212 m high, 2.711 m wheelbase,
+// 285/30 R20 front (0.68 m), 355/25 R21 rear (0.71 m). Built from its real silhouette: low narrow center body with a
+// teardrop cabin, big front fenders and rear haunches, the C-line, horseshoe grille, quad headlights, central fin,
+// full-width rear light bar, longtail with four exhausts.
 export default function build(THREE, kit) {
-  // Bugatti Chiron Super Sport: 4.79 m long (longtail), 2.04 m wide, 1.21 m high, 2.71 m wheelbase,
-  // 285/30 R20 front, 355/25 R21 rear (~0.70 m), 10-spoke wheels
-  const L = 4.79, W = 2.04, H = 1.21;
-  const g = new THREE.Group();
-  const car = kit.car({style: "supercar", length: L, width: W, height: H, wheelbase: 2.71, wheel: 0.70, ground: 0.11, front: 1.02, tire: 0.30, spokes: 10});
-  g.add(car);
-  // the C-line: the big curve around the side window, Bugatti's signature, drawn on the body
-  const c2 = new THREE.CubicBezierCurve(new THREE.Vector2(0.55, 1.05), new THREE.Vector2(-0.55, 1.30), new THREE.Vector2(-1.05, 0.35), new THREE.Vector2(0.05, 0.25));
+  const L = 4.733, W = 2.038, H = 1.212, front = L / 2, xf = front - 0.98, xr = xf - 2.711;
+  const Rf = 0.34, Rr = 0.355, g = new THREE.Group();
+  const T = (x) => (front - x) / L;                      // 0 at the nose, 1 at the tail
+
+  // ---- center body: hood, teardrop cabin, engine deck, longtail ----
+  const top = kit.curve([[0, .105], [.015, .28], [.05, .38], [.12, .45], [.19, .50], [.235, .54], [.29, .74], [.35, .93],
+                         [.42, 1.0], [.50, .985], [.58, .91], [.66, .82], [.76, .775], [.88, .76], [.96, .755], [.99, .70], [1, .56]].map(([t, v]) => [t, v * H]));
+  const half = kit.curve([[0, .55], [.04, .78], [.12, .86], [.3, .86], [.5, .84], [.75, .90], [.92, .92], [.99, .86], [1, .80]].map(([t, v]) => [t, v * W / 2]));
+  const arch = (x, xa, R) => { const r = R * 1.12, d = x - xa; return Math.abs(d) < r ? R + Math.sqrt(r * r - d * d) * 0.97 : 0; };
+  const bottom = (x) => Math.max(x > front - 0.06 ? 0.10 + (x - (front - 0.06)) * 2 : x < -front + 0.25 ? 0.12 + (-front + 0.25 - x) * 0.6 : 0.095, arch(x, xf, Rf), arch(x, xr, Rr));
+  const cabin = (t) => (t > .24 && t < .70) ? 0.56 : 1;   // the glass leans in hard: a narrow cockpit between the fenders
+  const sections = [];
+  for (let i = 0; i <= 160; i++) {
+    const t = i / 160, x = front - t * L;
+    sections.push({x, bottom: Math.min(bottom(x), top(t) - 0.12), top: top(t), width: half(t) * 2, round: t < .05 ? 2.6 : 3.2, pinch: cabin(t)});
+  }
+  const body = kit.loft(sections, {lines: true}); g.add(body);
+
+  // ---- front fenders and rear haunches: the shoulders that rise above the hood and the deck ----
+  const pod = (xa, len, peak, z, w, back = 0) => {
+    const s = [];
+    for (let i = 0; i <= 24; i++) {
+      const k = i / 24, x = xa + len / 2 - k * len + back, hump = Math.sin(Math.PI * k) ** 0.7;
+      const R = xa > 0 ? Rf : Rr, cut = arch(x, xa, R) - 0.02;
+      s.push({x, bottom: Math.max(0.30 + (1 - hump) * 0.16, cut), top: Math.max(0.44 + (peak - 0.44) * hump, cut + 0.1), width: w * (0.45 + 0.55 * hump), round: 2.6});
+    }
+    const m = kit.loft(s, {lines: false}); m.position.z = z; return m;
+  };
   for (const side of [1, -1]) {
-    const pts = c2.getPoints(80).map((p) => car.userData.onBody(p.x, p.y, side).add(new THREE.Vector3(0, 0, side * 0.01)));
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 120, 0.02, 6), new THREE.MeshBasicMaterial());
-    tube.userData.color = "#ff8a3d"; tube.userData.edges = false; g.add(tube);
+    g.add(pod(xf - 0.05, 1.35, 0.70, side * (W / 2 - 0.33), 0.66));
+    g.add(pod(xr, 1.85, 0.84, side * (W / 2 - 0.34), 0.68, 0.10));
   }
-  // horseshoe grille on the nose
-  const hs = new THREE.Shape();
-  hs.moveTo(-0.17, 0.42); hs.lineTo(-0.2, 0.25); hs.quadraticCurveTo(-0.2, 0.05, 0, 0.03); hs.quadraticCurveTo(0.2, 0.05, 0.2, 0.25); hs.lineTo(0.17, 0.42); hs.closePath();
-  const grille = new THREE.Line(new THREE.BufferGeometry().setFromPoints(hs.getPoints(24).map((p) => new THREE.Vector3(L / 2 + 0.02, 0.18 + p.y, p.x))), new THREE.LineBasicMaterial());
-  g.add(grille);
-  // rear wing (folded down) and the four-pipe exhaust
-  const wing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.03, 1.55), new THREE.MeshBasicMaterial()); wing.position.set(-L / 2 + 0.42, 0.835, 0); g.add(wing);
-  for (const z of [-0.12, 0.12]) for (const y of [0.33, 0.45]) {
-    const p = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.012, 8, 24), new THREE.MeshBasicMaterial());
-    p.rotation.y = Math.PI / 2; p.position.set(-L / 2 - 0.01, y, z); p.userData.color = "#ff8a3d"; g.add(p);
+
+  // ---- wheels: 20" front, 21" rear, ten thin spokes ----
+  for (const side of [1, -1]) {
+    const f = kit.wheel(Rf * 2, 0.285, {spokes: 10}); f.position.set(xf, Rf, side * (W / 2 - 0.20)); if (side < 0) f.rotation.y = Math.PI; g.add(f);
+    const r = kit.wheel(Rr * 2, 0.355, {spokes: 10}); r.position.set(xr, Rr, side * (W / 2 - 0.22)); if (side < 0) r.rotation.y = Math.PI; g.add(r);
   }
-  const label = kit.label("BUGATTI CHIRON SUPER SPORT", {size: 0.16}); label.position.set(0, 1.75, 0); g.add(label);
+
+  const glow = "#ff8a3d";
+  const tube = (pts, r = 0.016, color) => {
+    const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 2, r, 6), new THREE.MeshBasicMaterial());
+    m.userData.edges = false; if (color) m.userData.color = color; return m;
+  };
+  const line = (pts, closed) => new (closed ? THREE.LineLoop : THREE.Line)(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial());
+  const onSide = (pts2, side) => pts2.map(([x, y]) => kit.onSurface(g, x, y, side)).filter(Boolean);
+
+  // ---- the C-line: from the roof behind the A-pillar, back around the side intake, forward along the sill ----
+  const C = new THREE.CubicBezierCurve(new THREE.Vector2(0.95, 1.06), new THREE.Vector2(-0.95, 1.38), new THREE.Vector2(-1.15, 0.12), new THREE.Vector2(0.78, 0.30));
+  for (const side of [1, -1]) {
+    g.add(tube(onSide(C.getPoints(70).map((p) => [p.x, p.y]), side), 0.022, glow));
+    // the air intake inside the C: vertical slats
+    for (const x of [-0.25, -0.38, -0.51]) g.add(line(onSide([[x, 0.42], [x, 0.58], [x, 0.74]], side)));
+    // side window: a teardrop inside the C
+    const win = [[0.92, 0.86], [0.55, 1.04], [0.12, 1.10], [-0.22, 1.02], [-0.28, 0.90], [0.10, 0.84], [0.6, 0.82]];
+    g.add(line(onSide(new THREE.SplineCurve(win.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(50).map((p) => [p.x, p.y]), side), true));
+    // mirror on a stalk at the base of the A-pillar
+    const a = kit.onSurface(g, 0.98, 0.86, side);
+    if (a) { const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.12, 4, 10), new THREE.MeshBasicMaterial()); m.rotation.z = Math.PI / 2; m.position.copy(a).add(new THREE.Vector3(-0.05, 0.08, side * 0.16)); g.add(m);
+             g.add(line([a, m.position.clone().add(new THREE.Vector3(0.02, -0.03, -side * 0.05))])); }
+  }
+
+  // ---- central fin: from the top of the windshield over the roof and down the engine deck ----
+  const fin = []; for (let t = .36; t <= .97; t += .01) fin.push(new THREE.Vector3(front - t * L, top(t) + 0.02, 0));
+  g.add(tube(fin, 0.018));
+
+  // ---- front: horseshoe grille, quad LED headlights, splitter ----
+  const hs = new THREE.Shape(); hs.moveTo(-0.19, 0.47); hs.lineTo(-0.21, 0.26); hs.quadraticCurveTo(-0.21, 0.08, 0, 0.07); hs.quadraticCurveTo(0.21, 0.08, 0.21, 0.26); hs.lineTo(0.19, 0.47); hs.quadraticCurveTo(0, 0.5, -0.19, 0.47);
+  const nose = (y, z) => { const p = kit.onSurface(g, front + 0.3, y, 1); return p; };
+  const grilleX = front + 0.005;
+  g.add(tube(hs.getPoints(30).map((p) => new THREE.Vector3(grilleX - 0.02 * Math.abs(p.x) / 0.21, 0.05 + p.y * 0.95, p.x)), 0.012, glow));
+  for (let k = 1; k < 6; k++) g.add(line([new THREE.Vector3(grilleX - 0.01, 0.12 + k * 0.06, -0.16), new THREE.Vector3(grilleX - 0.01, 0.12 + k * 0.06, 0.16)]));
+  for (const side of [1, -1]) for (let i = 0; i < 4; i++) {  // four small lamps per side, stepping back along the fender
+    const p = kit.onSurface(g, front - 0.10 - i * 0.06, 0.40 + i * 0.022, side);
+    if (!p) continue;
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.09), new THREE.MeshBasicMaterial());
+    lamp.position.copy(p).add(new THREE.Vector3(0, 0, -side * 0.03)); lamp.rotation.y = side * 0.5; g.add(lamp);
+  }
+  const split = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.02, 1.05), new THREE.MeshBasicMaterial()); split.position.set(front - 0.10, 0.085, 0); g.add(split);
+
+  // ---- rear: full-width light bar, wing, diffuser, four exhausts (longtail) ----
+  const back = -front, deck = top(0.97);
+  g.add(tube([new THREE.Vector3(back + 0.05, deck - 0.05, -0.88), new THREE.Vector3(back + 0.02, deck - 0.06, 0), new THREE.Vector3(back + 0.05, deck - 0.05, 0.88)], 0.014, glow));
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.025, 1.72), new THREE.MeshBasicMaterial()); wing.position.set(back + 0.42, deck + 0.05, 0); wing.rotation.z = 0.04; g.add(wing);
+  for (const z of [-0.7, 0.7]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.05, 0.02), new THREE.MeshBasicMaterial()); post.position.set(back + 0.42, deck + 0.015, z); g.add(post); }
+  for (let k = -3; k <= 3; k++) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.09, 0.01), new THREE.MeshBasicMaterial()); f.position.set(back + 0.24, 0.17, k * 0.22); f.rotation.z = 0.12; g.add(f); }
+  for (const z of [-0.11, 0.11]) for (const y of [0.36, 0.50]) {
+    const p = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.013, 8, 28), new THREE.MeshBasicMaterial());
+    p.rotation.y = Math.PI / 2; p.position.set(back + 0.005, y, z); p.userData.color = glow; g.add(p);
+  }
+  const name = kit.label("BUGATTI", {size: 0.06}); name.position.set(back - 0.04, deck - 0.14, 0); g.add(name);
+
+  const title = kit.label("BUGATTI CHIRON SUPER SPORT", {size: 0.15}); title.position.set(0, 1.85, 0); g.add(title);
   return g;
 }

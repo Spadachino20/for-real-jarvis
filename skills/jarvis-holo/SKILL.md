@@ -24,9 +24,8 @@ something else: take the time to get it right. If he asked you directly (chat, W
 more than a few seconds, tell him first in one line, in his language: "Empiezo el modelado, señor. Le aviso cuando
 esté listo." / "Starting the model, sir. I'll let you know when it's ready."
 
-1. **Understand it.** What exactly (brand, model, generation, year; or the data for a chart) and its real size.
-   For anything real, know its real measurements (length, width, height; a car's wheelbase and wheel size): look
-   them up if you aren't sure. They are used in step 4.
+1. **Understand it.** What exactly (brand, model, generation, year; or the data for a chart) and its real size:
+   length, width, height (a car's wheelbase and tire sizes too). Look them up; don't guess.
 2. **Real model first** (anything that exists: cars, planes, phones, buildings, animals, organs, the Iron Man suit):
    `holo '<english words>'`. Brand + model + generation: "toyota corolla e210", "boeing 747", "iphone 15 pro",
    "human heart anatomy". Never Spanish words in the query.
@@ -34,15 +33,30 @@ esté listo." / "Starting the model, sir. I'll let you know when it's ready."
    Camry, a low-poly toy, or another generation than the one he named is not. Then run `holo` again with other
    words (the generation's code, the year, "realistic"), up to 3 tries in total.
    - "could NOT show ... marked broken": run the same `holo` again, the next model is tried.
-   - "Sketchfab isn't set up" or nothing right after 3 tries: go to step 4.
-4. **Build it** with the kit at its real size (below), write it to `{{JARVIS_HOME}}\data\holo\drafts\<name>.js`
-   and run `holo-file`. Cars: `kit.car` with the real measurements, always. Other things: `kit.loft` for smooth
-   bodies plus primitives for the parts, never a pile of boxes.
-5. **Fix until it shows.** If `holo-file` says the view had an error, fix the file and run it again (up to 3 times).
-   If you can look at images: `pc.ps1 screenshot`, look at the Holo view and correct proportions once.
-6. **Tell him**, in the language he asked in, in ONE short sentence: "Listo, señor: el Toyota Corolla ya está en el
+   - "Sketchfab isn't set up" or nothing right after 3 tries: build it (steps 4 to 7).
+4. **Get references before building (never from memory alone).** Search the web for photos of the exact thing:
+   a side view, front, rear, top and a 3/4 view, plus a blueprint or dimension drawing if there is one. Download
+   them to `{{JARVIS_HOME}}\data\holo\refs\<name>\` (`Invoke-WebRequest <url> -OutFile <file>`) and LOOK at each one.
+   Write down, in meters from the real size: where each axle/part sits along the length, the height of the
+   silhouette at ~15 points front to back (nose, hood, windshield base, roof peak, where the roof ends, deck, tail),
+   the width seen from above, and its signature details (for a car: grille shape, lights, the lines on the side,
+   intakes, wing, exhausts; for a plane: wings, engines, tail).
+5. **Build it from those numbers** with the kit (below), write it to `{{JARVIS_HOME}}\data\holo\drafts\<name>.js`
+   and run `holo-file`. Shape first: one smooth main body (`kit.loft` with your silhouette heights, or `kit.car` for an
+   ordinary car), then the big volumes that stick out (fenders, haunches, engine pods, wings) as their own lofts,
+   then the signature details drawn ON the body with `kit.onSurface`. Never a pile of boxes.
+6. **Compare and fix: at least 2 rounds, up to 4.** Run `holo-snap`: it saves flat side, front, rear and top
+   pictures (like a blueprint) plus a 3/4 one. Look at each next to the matching reference photo and list what is
+   off (a roof too high, the cabin too far back, wheels too small, a missing intake, a part floating or below the
+   ground). Fix those numbers, `holo-file` again, `holo-snap` again. Stop when the side and top views match the
+   photos' proportions and every signature detail is there.
+   If `holo-file` says the view had an error, fix the file and run it again.
+7. **Tell him**, in the language he asked in, in ONE short sentence: "Listo, señor: el Toyota Corolla ya está en el
    holograma." / "Done, sir: the Toyota Corolla hologram is ready." Name the author when it is a Sketchfab model.
    Never say it's on screen unless an output said "Showing". If nothing worked, say so in one line and why.
+
+Worked example of steps 4 to 6 (a hypercar from its real silhouette, fenders, C-line, grille, lights, longtail):
+`{{JARVIS_HOME}}\skills\jarvis-holo\examples\bugatti-chiron-super-sport.js`. Read it before your first build.
 
 ## The kit (for `holo-file`)
 
@@ -71,12 +85,14 @@ export default function build(THREE, kit) {
   its outlines (curved surfaces look cleaner without them). Lines and points glow too (orbits, axes, graphs).
 - Any units: it is centered, scaled and stood on the pedestal for you. `g.userData.update = (t) => {...}` runs
   every frame (planets orbiting, a rotor spinning). No `import` lines, no fetch, no DOM.
-- A full worked example (supercar + its signature lines): `{{JARVIS_HOME}}\skills\jarvis-holo\examples\bugatti-chiron-super-sport.js`.
+- `kit.onSurface(group, x, y, side)`: the point on the outside of what you built at (x, y), seen from +z (side 1) or
+  -z (-1). Put lines, tubes and small parts there so they hug the body (`THREE.TubeGeometry` for a glowing line).
 - Charts: bars as boxes on a floor grid of lines, a label per bar and per axis, real numbers from what he gave you.
 
 ## Rules
 
 - When he asks by voice, run it and answer in one short line; the view speaks for itself.
+- `holo-snap` pictures are for you to look at; never send them to him unless he asks.
 - He moves it with the mouse: drag to turn, wheel to zoom, double-click to center; "Rayos X" shows the inside.
 - The Sketchfab token goes in `{{JARVIS_HOME}}\data\settings.json` as `"sketchfab_token"` (free: sketchfab.com >
   Settings > Password & API). If it's missing, tell him once in a line, and build it meanwhile.

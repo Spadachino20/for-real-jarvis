@@ -455,8 +455,9 @@ announce: dict = {"done": None}  # the orb's "say this when you're free" (set by
 
 HOLO_TASK = ("[HOLOGRAM TASK - in the background: he is doing something else and gets told when it's ready. Use your "
              "jarvis-holo skill and go through ALL its steps in order until the Holo view really shows it and it looks "
-             "right: real model first (holo), check it's the right thing, else build it with the kit at its real size "
-             "(holo-file), fix any error the view reports. Then answer with ONE short sentence to be read aloud, in the "
+             "right: real model first (holo), check it's the right thing; else get reference photos and the real "
+             "measurements, build it from them with the kit (holo-file), and compare holo-snap pictures with the photos "
+             "for at least 2 rounds of fixes. Then answer with ONE short sentence to be read aloud, in the "
              "SAME language as his request (\"Listo, señor: el Toyota Corolla ya está en el holograma.\" / \"Done, sir: "
              "the Toyota Corolla hologram is ready.\"), a blank line, and what you showed (model and author, or that you built it).]\n")
 
@@ -473,7 +474,7 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
 
     def work() -> None:
         try:
-            answer = brain.ask(HOLO_TASK + text, timeout=900, session=brain.side("holo"))
+            answer = brain.ask(HOLO_TASK + text, timeout=1800, session=brain.side("holo"))
             tell(answer.split("\n\n")[0].strip(), answer)
         except Exception as e:  # noqa: BLE001
             tell(("No pude terminar el modelado: " if es else "I couldn't finish the model: ") + type(e).__name__, str(e)[:300])
@@ -893,7 +894,8 @@ def start(orb: Callable[[], dict]) -> str | None:
                     or not secrets.compare_digest(self.headers.get("X-Jarvis-Key", ""), KEY)):
                 return self._json({"error": "forbidden"}, 403)
             try:
-                size = min(int(self.headers.get("Content-Length") or 0), 20000)
+                limit = 16_000_000 if self.path.startswith("/api/holo") else 20000  # the Holo view sends its snapshots
+                size = min(int(self.headers.get("Content-Length") or 0), limit)
                 data = json.loads(self.rfile.read(size) or b"{}")
                 path = self.path.split("?")[0]
                 if path == "/api/holo":  # pc.ps1 holo / holo-file (your agent), and the Holo view saying it showed it
