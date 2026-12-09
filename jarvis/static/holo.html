@@ -238,7 +238,7 @@ async function show(item, tell) {
     camera.position.copy(home.pos); controls.target.copy(home.target); controls.update();
     $("msg").innerHTML = "";
     $("stats").innerHTML = `<b>${Math.round(tris).toLocaleString()}</b> ${T.tris}<br>N° <b>${item.n}</b> · ${esc(item.time || "")}` +
-      (item.tokens && item.tokens.total ? `<br><b>${Number(item.tokens.total).toLocaleString()}</b> ${T.tokens}` : "");
+      (item.tokens ? `<br><b>${Number(item.tokens.total).toLocaleString()}</b> ${T.tokens}` : "");
     if (tell) post({report: item.n, tris: Math.round(tris)});
   } catch (e) {
     console.error(e);
