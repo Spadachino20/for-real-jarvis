@@ -35,7 +35,14 @@ HELD = settings.DATA / "fans-held.json"  # the fans JARVIS holds: if he dies wit
 
 
 def conf() -> dict:
-    return settings.load()["hardware"]
+    """Settings, with hard floors no edit can get past: fans never under 20 %, the guard never above 90 °C."""
+    c = dict(settings.load()["hardware"])
+    try:
+        c["fan_min"] = max(20.0, min(100.0, float(c["fan_min"])))
+        c["fan_guard_c"] = max(50.0, min(90.0, float(c["fan_guard_c"])))
+    except (TypeError, ValueError):
+        c["fan_min"], c["fan_guard_c"] = 30.0, 85.0
+    return c
 
 
 def _num(text) -> float | None:
