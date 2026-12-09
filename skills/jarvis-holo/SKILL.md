@@ -58,7 +58,9 @@ export default function build(THREE, kit) {
 
 - `kit.car({style, length, width, height, wheelbase, wheel, ground, front, tire, spokes})`: a whole car with a
   smooth body, windows, doors, lights, grille, mirrors and wheels with rims and brakes. style: `sedan`,
-  `hatchback`, `suv`, `coupe` (`sports`), `pickup`, `wagon`, `van`. `wheel` = tire diameter (a 205/55 R16 is 0.63 m),
+  `hatchback`, `suv`, `coupe` (`sports`, front engine), `supercar` (`hypercar`, mid engine: Ferrari, Lamborghini,
+  Bugatti), `pickup`, `wagon`, `van`. Add the car's signature lines yourself: `car.userData.onBody(x, y, side)`
+  gives the point on the body there, so a `THREE.Line` through those points hugs it (a Bugatti's C-line, stripes, vents). `wheel` = tire diameter (a 205/55 R16 is 0.63 m),
   `ground` = clearance, `front` = bumper to front axle. Front is +x, y is up.
 - `kit.loft([{x, bottom, top, width, round, pinch}, ...])`: a smooth body through cross-sections along x (a plane's
   fuselage, a boat, a rocket, a bottle). `round` 2 = oval, 4+ = boxy; `pinch` < 1 narrows the top.
@@ -69,6 +71,7 @@ export default function build(THREE, kit) {
   its outlines (curved surfaces look cleaner without them). Lines and points glow too (orbits, axes, graphs).
 - Any units: it is centered, scaled and stood on the pedestal for you. `g.userData.update = (t) => {...}` runs
   every frame (planets orbiting, a rotor spinning). No `import` lines, no fetch, no DOM.
+- A full worked example (supercar + its signature lines): `{{JARVIS_HOME}}\skills\jarvis-holo\examples\bugatti-chiron-super-sport.js`.
 - Charts: bars as boxes on a floor grid of lines, a label per bar and per axis, real numbers from what he gave you.
 
 ## Rules

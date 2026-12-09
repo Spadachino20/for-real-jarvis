@@ -123,13 +123,18 @@ const STYLES = {
   pickup: {top: [[0, .46], [.02, .60], [.06, .68], [.17, .715], [.28, .74], [.30, .75], [.35, .90], [.40, .985], [.48, 1], [.55, .99], [.56, .70], [.60, .66], [.97, .665], [.995, .60], [1, .55]],
           belt: [[0, .62], [.30, .71], [.56, .73], [1, .66]], cabin: [.30, .56], round: 3.8, pinch: .84},
 };
+STYLES.supercar = {  // mid-engine: low nose, cabin forward, long rear deck over the engine
+  top: [[0, .30], [.012, .40], [.05, .47], [.14, .52], [.22, .56], [.25, .58], [.33, .86], [.40, .985], [.46, 1], [.53, .97], [.62, .86], [.74, .76], [.86, .72], [.95, .70], [.99, .60], [1, .48]],
+  belt: [[0, .45], [.25, .58], [.65, .70], [1, .64]], cabin: [.25, .62], round: 3.0, pinch: .66};
+STYLES.hypercar = STYLES.supercar;
 STYLES.sports = STYLES.coupe; STYLES.van = STYLES.suv; STYLES.wagon = STYLES.hatchback;
 
 /**
  * kit.car({style, length, width, height, wheelbase, wheel, ground, front}): a car with its real measurements (meters).
- * style: sedan | hatchback | suv | coupe | pickup (sports, wagon, van map to the closest one).
+ * style: sedan | hatchback | suv | coupe | supercar | pickup (sports, hypercar, wagon, van map to the closest one).
  * front: front overhang (bumper to front axle); default 22% of the length.
  * Returns a Group: body (smooth, with windows, doors, lights, grille, mirrors drawn as lines) and four wheels.
+ * group.userData.onBody(x, y, side) gives the point on the body's surface there, to draw the car's own lines on it.
  */
 export function car(o = {}) {
   const st = STYLES[o.style] || STYLES.sedan;
@@ -170,9 +175,10 @@ export function car(o = {}) {
     if (pts.length > 2) body.add(line(pts, .9));
   }
   // doors, the shoulder line and the sill
-  const d0 = tf + Ra / L + .015, d2 = (o.style === "coupe" || o.style === "sports") ? (d0 + tr) / 2 + .03 : tr - Ra / L - .01, d1 = (d0 + d2) / 2 + .015;
+  const two = ["coupe", "sports", "supercar", "hypercar"].includes(o.style);
+  const d0 = tf + Ra / L + .015, d2 = two ? (d0 + tr) / 2 + .03 : tr - Ra / L - .01, d1 = (d0 + d2) / 2 + .015;
   both((side) => {
-    for (const t of (o.style === "coupe" || o.style === "sports") ? [d0, d2] : [d0, d1, d2]) body.add(line(span(bottom(t) + .1, belt(t) - .01, 10).map((y) => P(t, y, side)), .75));
+    for (const t of two ? [d0, d2] : [d0, d1, d2]) body.add(line(span(bottom(t) + .1, belt(t) - .01, 10).map((y) => P(t, y, side)), .75));
     body.add(line(span(.02, .98, 90).map((t) => P(t, belt(t) - H * .1, side)), .45));
     body.add(line(span(tf + Ra / L + .01, tr - Ra / L - .01, 40).map((t) => P(t, bottom(t) + .1, side)), .5));
     // mirror
@@ -208,5 +214,7 @@ export function car(o = {}) {
     g.add(w);
   });
   g.userData.car = {length: L, width: W, height: H, wheelbase: WB};
+  // a point ON the body at (x, y) on one side (+1 / -1): for drawing the car's own lines (Bugatti's C-line, stripes, vents)
+  g.userData.onBody = (x, y, side = 1) => { const t = clamp((L / 2 - x) / L, 0, 1); return P(t, clamp(y, bottom(t), top(t)), side); };
   return g;
 }
