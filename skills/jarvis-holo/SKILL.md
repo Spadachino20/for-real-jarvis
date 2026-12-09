@@ -46,7 +46,10 @@ esté listo." / "Starting the model, sir. I'll let you know when it's ready."
    ordinary car), then the big volumes that stick out (fenders, haunches, engine pods, wings) as their own lofts,
    then the signature details drawn ON the body with `kit.onSurface`. Never a pile of boxes.
 6. **Compare and fix: at least 2 rounds, up to 4.** Run `holo-snap`: it saves flat side, front, rear and top
-   pictures (like a blueprint) plus a 3/4 one. Look at each next to the matching reference photo and list what is
+   pictures (like a blueprint), a 3/4 one, and photo-like ones taken from where a person would stand
+   (`photo-front`, `photo-front34`, `photo-rear34`, `photo-side`). Get real photos from those same angles (front,
+   front 3/4, rear 3/4, side) and look at each pair: every angle shows mistakes the others hide (the side shows the
+   silhouette, the front shows widths and where the lights sit, the rear 3/4 shows the tail). List what is
    off (a roof too high, the cabin too far back, wheels too small, a missing intake, a part floating or below the
    ground). Fix those numbers, `holo-file` again, `holo-snap` again. Stop when the side and top views match the
    photos' proportions and every signature detail is there.
@@ -87,6 +90,8 @@ export default function build(THREE, kit) {
   every frame (planets orbiting, a rotor spinning). No `import` lines, no fetch, no DOM.
 - `kit.onSurface(group, x, y, side)`: the point on the outside of what you built at (x, y), seen from +z (side 1) or
   -z (-1). Put lines, tubes and small parts there so they hug the body (`THREE.TubeGeometry` for a glowing line).
+- `kit.onEnd(group, y, z, end)`: the same from the front (end 1, +x) or the back (-1): headlights, grille, intakes,
+  tail lights.
 - Charts: bars as boxes on a floor grid of lines, a label per bar and per axis, real numbers from what he gave you.
 
 ## Modeling rules (what makes it look real instead of a toy)

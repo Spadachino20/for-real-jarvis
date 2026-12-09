@@ -103,6 +103,16 @@ export function onSurface(object, x, y, side = 1, lift = 0.006) {
   return hit ? hit.point.clone().add(new THREE.Vector3(0, 0, side * lift)) : null;
 }
 
+/** kit.onEnd(object, y, z, end = 1): the point on the front (end 1, from +x) or the back (-1) of what you built, at
+    height y and across z: headlights, grilles, intakes, tail lights sit there. */
+export function onEnd(object, y, z, end = 1, lift = 0.006) {
+  object.updateMatrixWorld(true);
+  const meshes = []; object.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  const ray = new THREE.Raycaster(new THREE.Vector3(end * 50, y, z), new THREE.Vector3(-end, 0, 0));
+  const hit = ray.intersectObjects(meshes, false)[0];
+  return hit ? hit.point.clone().add(new THREE.Vector3(end * lift, 0, 0)) : null;
+}
+
 /** kit.wheel(diameter, width, {spokes, rim}): tire, rim (rim = its diameter in m, 20" = 0.508) with spokes, brake disc. Axis along z, centered. */
 export function wheel(d = 0.66, width = 0.22, {spokes = 5, rim = d * 0.66} = {}) {
   // rim = the rim's diameter in metres (a 20" rim is 0.508). The tire's sidewall is only what's left between the two,

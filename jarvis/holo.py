@@ -76,6 +76,32 @@ def _add(entry: dict) -> dict:
     return entry
 
 
+def newest() -> int:
+    """The number of the newest hologram (0 when there's none)."""
+    return max([i["n"] for i in _index()] + [0])
+
+
+def spent(since: int, tokens: dict) -> None:
+    """What modeling cost: the tokens go on every hologram made after `since` (the view shows them)."""
+    if not tokens:
+        return
+    with _lock:
+        items = _index()
+        for i in items:
+            if i["n"] > since:
+                i["tokens"] = tokens
+        _save(items)
+
+
+def tokens_line(tokens: dict, es: bool) -> str:
+    """'Modelado: 182.400 tokens (178.900 de entrada, 3.500 de salida)' or the English one."""
+    if not tokens:
+        return ""
+    f = (lambda n: f"{n:,}".replace(",", ".")) if es else (lambda n: f"{n:,}")
+    return (f"Modelado: {f(tokens['total'])} tokens ({f(tokens['input'])} de entrada, {f(tokens['output'])} de salida)" if es
+            else f"Modeling: {f(tokens['total'])} tokens ({f(tokens['input'])} in, {f(tokens['output'])} out)")
+
+
 def _token() -> str:
     return str(settings.load().get("sketchfab_token") or "").strip()
 
@@ -241,7 +267,7 @@ def snapped(n: int, images: dict) -> dict:
     folder = BASE / "snaps"
     folder.mkdir(parents=True, exist_ok=True)
     files = []
-    for view, url in list(images.items())[:6]:
+    for view, url in list(images.items())[:10]:
         if not re.fullmatch(r"[a-z0-9-]{1,20}", str(view)) or not str(url).startswith("data:image/"):
             continue
         path = folder / f"{view}.jpg"
@@ -335,4 +361,7 @@ if __name__ == "__main__":  # self-test (no network): picking, paths, scenes
         threading.Timer(0.2, lambda: post({"snapped": 1, "images": {"side": dot, "../x": dot}}, lambda: None)).start()
         r = post({"snap": True}, lambda: None)
         assert r["ok"] and "side:" in r["said"] and "x.jpg" not in r["said"], r
+        spent(1, {"input": 178900, "output": 3500, "total": 182400})
+        assert [i.get("tokens", {}).get("total") for i in _index()] == [182400, None]
+        assert tokens_line(_index()[0]["tokens"], True) == "Modelado: 182.400 tokens (178.900 de entrada, 3.500 de salida)"
     print("holo ok")

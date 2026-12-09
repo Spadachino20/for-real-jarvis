@@ -17,7 +17,7 @@
 #   modes / mode <id>                           (your modes, from data\modes.json)
 #   holo <thing, in English>                    (a real 3D model from Sketchfab as a hologram in the panel's Holo view)
 #   holo-file <scene.js> [title]                (a 3D scene you wrote yourself, shown the same way)
-#   holo-snap                                   (pictures of the hologram: side, front, rear, top, 3/4, to compare with photos)
+#   holo-snap                                   (pictures of the hologram: side, front, rear, top, 3/4 and photo-like angles, to compare with photos)
 param([Parameter(Mandatory = $true)][string]$Action, [string]$Arg = "", [string]$Steps = "")
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8   # song titles and file names with accents arrive intact

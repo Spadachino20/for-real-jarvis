@@ -1,5 +1,5 @@
 // Bugatti Chiron Super Sport (2021): 4.733 m long (longtail), 2.038 m wide, 1.212 m high, 2.711 m wheelbase,
-// 285/30 R20 front (0.68 m), 355/25 R21 rear (0.71 m). Checked against a real side photo lined up on the wheels. Built from its real silhouette: low narrow center body with a
+// 285/30 R20 front (0.68 m), 355/25 R21 rear (0.71 m). Built from its real silhouette: low narrow center body with a
 // teardrop cabin, big front fenders and rear haunches, the C-line, horseshoe grille, quad headlights, central fin,
 // full-width rear light bar, longtail with four exhausts.
 export default function build(THREE, kit) {
@@ -10,7 +10,7 @@ export default function build(THREE, kit) {
   // ---- center body: hood, teardrop cabin, engine deck, longtail ----
   const top = kit.curve([[0, .42], [.06, .50], [.14, .56], [.235, .64], [.29, .77], [.35, .93],
                          [.42, 1.0], [.50, .985], [.58, .93], [.66, .88], [.76, .86], [.88, .84], [.96, .82], [.99, .76], [1, .62]].map(([t, v]) => [t, v * H]));
-  const half = kit.curve([[0, .66], [.05, .80], [.12, .86], [.3, .86], [.5, .84], [.75, .90], [.92, .92], [.99, .86], [1, .80]].map(([t, v]) => [t, v * W / 2]));
+  const half = kit.curve([[0, .80], [.04, .90], [.12, .95], [.3, .93], [.5, .90], [.75, .97], [.92, .98], [.99, .94], [1, .88]].map(([t, v]) => [t, v * W / 2]));
   const arch = (x, xa, R) => { const r = R * 1.12, d = x - xa; return Math.abs(d) < r ? R + Math.sqrt(r * r - d * d) * 0.97 : 0; };
   const bottom = (x) => Math.max(x > front - 0.06 ? 0.10 + (x - (front - 0.06)) * 2 : x < -front + 0.25 ? 0.12 + (-front + 0.25 - x) * 0.6 : 0.095, arch(x, xf, Rf), arch(x, xr, Rr));
   const cabin = (t) => (t > .24 && t < .70) ? 0.56 : 1;   // the glass leans in hard: a narrow cockpit between the fenders
@@ -33,7 +33,7 @@ export default function build(THREE, kit) {
     const m = kit.loft(s, {lines: false}); m.position.z = z; return m;
   };
   for (const side of [1, -1]) {
-    g.add(pod(front - 0.04, xf - 1.05, [[0, .52], [.3, .70], [.55, .79], [.8, .81], [1, .78]], [[0, .26], [.4, .62], [.6, .64], [.8, .50], [1, .26]], side * (W / 2 - 0.33), Rf, xf));
+    g.add(pod(front - 0.04, xf - 1.05, [[0, .54], [.3, .68], [.55, .75], [.8, .77], [1, .74]], [[0, .26], [.4, .62], [.6, .64], [.8, .50], [1, .26]], side * (W / 2 - 0.33), Rf, xf));
     g.add(pod(xr + 1.0, -front + 0.04, [[0, .86], [.3, 1.0], [.6, 1.03], [.9, .99], [1, .93]], [[0, .12], [.2, .46], [.4, .66], [.8, .68], [1, .62]], side * (W / 2 - 0.34), Rr, xr));
   }
 
@@ -72,23 +72,28 @@ export default function build(THREE, kit) {
   const hs = new THREE.Shape(); hs.moveTo(-0.19, 0.47); hs.lineTo(-0.21, 0.26); hs.quadraticCurveTo(-0.21, 0.08, 0, 0.07); hs.quadraticCurveTo(0.21, 0.08, 0.21, 0.26); hs.lineTo(0.19, 0.47); hs.quadraticCurveTo(0, 0.5, -0.19, 0.47);
   const nose = (y, z) => { const p = kit.onSurface(g, front + 0.3, y, 1); return p; };
   const grilleX = front + 0.005;
-  g.add(tube(hs.getPoints(30).map((p) => new THREE.Vector3(grilleX - 0.02 * Math.abs(p.x) / 0.21, 0.05 + p.y * 0.95, p.x)), 0.012, glow));
+  g.add(tube(hs.getPoints(30).map((p) => new THREE.Vector3(grilleX - 0.02 * Math.abs(p.x) / 0.21, 0.04 + p.y * 1.04, p.x * 1.12)), 0.012, glow));
   for (let k = 1; k < 6; k++) g.add(line([new THREE.Vector3(grilleX - 0.01, 0.12 + k * 0.06, -0.16), new THREE.Vector3(grilleX - 0.01, 0.12 + k * 0.06, 0.16)]));
-  for (const side of [1, -1]) for (let i = 0; i < 4; i++) {  // four small lamps per side, stepping back along the fender
-    const p = kit.onSurface(g, front - 0.10 - i * 0.06, 0.40 + i * 0.022, side);
-    if (!p) continue;
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.09), new THREE.MeshBasicMaterial());
-    lamp.position.copy(p).add(new THREE.Vector3(0, 0, -side * 0.03)); lamp.rotation.y = side * 0.5; g.add(lamp);
+  for (const side of [1, -1]) {
+    for (let i = 0; i < 4; i++) {  // quad LED headlights: a row of four along the top of each front corner
+      const p = kit.onEnd(g, 0.575 + i * 0.012, side * (0.46 + i * 0.105));
+      if (!p) continue;
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.035, 0.08), new THREE.MeshBasicMaterial());
+      lamp.position.copy(p); lamp.rotation.y = side * (0.25 + i * 0.22); lamp.userData.color = "#e8fdff"; g.add(lamp);
+    }
+    // big air intake under each headlight, and the side vent at the corner
+    const intake = [[0.30, 0.40], [0.80, 0.47], [0.84, 0.22], [0.32, 0.17]].map(([z, y]) => kit.onEnd(g, y, side * z)).filter(Boolean);
+    if (intake.length === 4) g.add(line(intake, true));
   }
   const split = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.02, 1.05), new THREE.MeshBasicMaterial()); split.position.set(front - 0.10, 0.085, 0); g.add(split);
 
   // ---- rear: full-width light bar, wing, diffuser, four exhausts (longtail) ----
   const back = -front, deck = top(0.97);
   g.add(tube([new THREE.Vector3(back + 0.05, deck - 0.05, -0.88), new THREE.Vector3(back + 0.02, deck - 0.06, 0), new THREE.Vector3(back + 0.05, deck - 0.05, 0.88)], 0.014, glow));
-  const wing = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.025, 1.72), new THREE.MeshBasicMaterial()); wing.position.set(back + 0.42, deck + 0.05, 0); wing.rotation.z = 0.04; g.add(wing);
-  for (const z of [-0.7, 0.7]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.05, 0.02), new THREE.MeshBasicMaterial()); post.position.set(back + 0.42, deck + 0.015, z); g.add(post); }
-  for (let k = -3; k <= 3; k++) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.09, 0.01), new THREE.MeshBasicMaterial()); f.position.set(back + 0.24, 0.17, k * 0.22); f.rotation.z = 0.12; g.add(f); }
-  for (const z of [-0.11, 0.11]) for (const y of [0.36, 0.50]) {
+  g.add(line([new THREE.Vector3(back + 0.40, deck + 0.012, -0.82), new THREE.Vector3(back + 0.40, deck + 0.012, 0.82),
+              new THREE.Vector3(back + 0.06, deck - 0.02, 0.84), new THREE.Vector3(back + 0.06, deck - 0.02, -0.84)], true));  // the flush wing's outline
+  for (let k = -3; k <= 3; k++) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.01), new THREE.MeshBasicMaterial()); f.position.set(back + 0.16, 0.24, k * 0.22); f.rotation.z = 0.10; g.add(f); }
+  for (const z of [-0.11, 0.11]) for (const y of [0.31, 0.43]) {
     const p = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.013, 8, 28), new THREE.MeshBasicMaterial());
     p.rotation.y = Math.PI / 2; p.position.set(back + 0.005, y, z); p.userData.color = glow; g.add(p);
   }

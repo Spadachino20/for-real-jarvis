@@ -67,10 +67,10 @@ const { OrbitControls, GLTFLoader, DRACOLoader, MeshoptDecoder } = THREE;
 const KEY = "__KEY__", ES = document.documentElement.lang === "es";
 const T = ES ? {spin: "Girar", xray: "Rayos X", reset: "Centrar", list: "Galería", hint: "Arrastrá para girar · rueda para acercar · clic derecho para mover · doble clic para centrar",
                empty: "Pedile un holograma a JARVIS: «mostrame un holograma de un Toyota Corolla».", loading: "Materializando…", error: "No se pudo mostrar",
-               by: "por", built: "Construido por JARVIS", tris: "triángulos", size: "tamaño", none: "Todavía no hay hologramas."}
+               by: "por", built: "Construido por JARVIS", tris: "triángulos", size: "tamaño", tokens: "tokens del modelado", none: "Todavía no hay hologramas."}
              : {spin: "Spin", xray: "X-ray", reset: "Center", list: "Gallery", hint: "Drag to turn · wheel to zoom · right-drag to pan · double-click to center",
                empty: "Ask JARVIS for a hologram: “show me a hologram of a Toyota Corolla”.", loading: "Materializing…", error: "Couldn't show it",
-               by: "by", built: "Built by JARVIS", tris: "triangles", size: "size", none: "No holograms yet."};
+               by: "by", built: "Built by JARVIS", tris: "triangles", size: "size", tokens: "modeling tokens", none: "No holograms yet."};
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 $("bSpin").textContent = T.spin; $("bXray").textContent = T.xray; $("bReset").textContent = T.reset; $("bList").textContent = T.list; $("hint").textContent = T.hint;
@@ -201,7 +201,7 @@ function holoify(root) {
 }
 const gltf = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath("/static/three/draco/")).setMeshoptDecoder(MeshoptDecoder);
 const kit = {  // helpers for scenes the agent writes (cars, smooth bodies, wheels, charts, labels): skills/jarvis-holo
-  color: COLOR, car: KIT.car, loft: KIT.loft, onSurface: KIT.onSurface, wheel: KIT.wheel, curve: KIT.curve,
+  color: COLOR, car: KIT.car, loft: KIT.loft, onSurface: KIT.onSurface, onEnd: KIT.onEnd, wheel: KIT.wheel, curve: KIT.curve,
   label(text, {size = 0.12, color} = {}) {
     const c = document.createElement("canvas"), g = c.getContext("2d"), px = 64;
     g.font = `600 ${px}px "Segoe UI", sans-serif`; c.width = Math.ceil(g.measureText(text).width) + 24; c.height = px + 24;
@@ -237,7 +237,8 @@ async function show(item, tell) {
     holo = obj; good = item; scene.add(holo); born = performance.now(); uni.uReveal.value = 0;
     camera.position.copy(home.pos); controls.target.copy(home.target); controls.update();
     $("msg").innerHTML = "";
-    $("stats").innerHTML = `<b>${Math.round(tris).toLocaleString()}</b> ${T.tris}<br>N° <b>${item.n}</b> · ${esc(item.time || "")}`;
+    $("stats").innerHTML = `<b>${Math.round(tris).toLocaleString()}</b> ${T.tris}<br>N° <b>${item.n}</b> · ${esc(item.time || "")}` +
+      (item.tokens && item.tokens.total ? `<br><b>${Number(item.tokens.total).toLocaleString()}</b> ${T.tokens}` : "");
     if (tell) post({report: item.n, tris: Math.round(tris)});
   } catch (e) {
     console.error(e);
@@ -272,10 +273,13 @@ async function poll() {
 }
 poll();
 
-/* ---------- pictures for the agent: flat side / front / top views (like a blueprint) and a 3/4 one ---------- */
+/* ---------- pictures for the agent: flat side / front / top views (like a blueprint), a 3/4 one, and photo-like ones ---------- */
 function snapViews() {
   if (!holo) return;
-  const box = new THREE.Box3().setFromObject(holo), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+  const box = new THREE.Box3();  // the thing itself: labels (sprites) floating above would push the cameras away
+  holo.updateMatrixWorld(true); holo.traverse((o) => { if ((o.isMesh || o.isLine) && o.geometry) box.expandByObject(o, false); });
+  if (box.isEmpty()) box.setFromObject(holo);
+  const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
   const w = renderer.domElement.width, h = renderer.domElement.height, aspect = w / h, images = {};
   const keep = [base.visible, dust.visible]; base.visible = dust.visible = false;
   const reveal = uni.uReveal.value; uni.uReveal.value = 1.2;
@@ -290,6 +294,14 @@ function snapViews() {
     top: flat(new THREE.Vector3(0, 20, 0), new THREE.Vector3(-1, 0, 0), s.z, s.x),
     threequarter: camera,
   };
+  // like photos of the real thing: a person standing ~1.4 m from the ground (for a car ~1.15 of its height), a few
+  // meters away, so they can be laid next to real photos taken from the same spots
+  const persp = (x, z) => {
+    const cam = new THREE.PerspectiveCamera(28, aspect, 0.05, 200), d = Math.max(s.x, s.z) * 2.0;
+    const eye = new THREE.Vector3(c.x + x * d, box.min.y + s.y * 1.15, c.z + z * d);
+    cam.position.copy(eye); cam.lookAt(c.x, box.min.y + s.y * 0.45, c.z); return cam;
+  };
+  Object.assign(views, {"photo-front": persp(1, 0), "photo-front34": persp(0.78, 0.62), "photo-rear34": persp(-0.78, 0.62), "photo-side": persp(0, 1)});
   for (const [name, cam] of Object.entries(views)) {
     if (name === "threequarter") { camera.position.copy(home.pos); controls.target.copy(home.target); controls.update(); }
     renderer.render(scene, cam);
