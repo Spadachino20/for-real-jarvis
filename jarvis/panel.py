@@ -482,6 +482,33 @@ HOLO_TASK = ("[HOLOGRAM TASK - in the background: he is doing something else and
              "the Toyota Corolla hologram is ready.\"), a blank line, and what you showed (model and author, or that you built it).]\n")
 
 
+_ES_EN = {"armadura": "armor", "casco": "helmet", "motor": "engine", "avion": "airplane", "avión": "airplane", "auto": "car",
+          "coche": "car", "carro": "car", "camion": "truck", "camión": "truck", "moto": "motorcycle", "barco": "ship",
+          "nave": "spaceship", "cohete": "rocket", "zapatillas": "sneakers", "zapatilla": "sneaker", "torre": "tower",
+          "puente": "bridge", "casa": "house", "castillo": "castle", "espada": "sword", "escudo": "shield", "guitarra": "guitar",
+          "corazon": "heart", "corazón": "heart", "cerebro": "brain", "craneo": "skull", "cráneo": "skull", "esqueleto": "skeleton",
+          "dinosaurio": "dinosaur", "perro": "dog", "gato": "cat", "caballo": "horse", "tiburon": "shark", "tiburón": "shark",
+          "dragon": "dragon", "dragón": "dragon", "sistema": "system", "solar": "solar", "planeta": "planet", "tierra": "earth",
+          "luna": "moon", "reloj": "watch", "anillo": "ring", "silla": "chair", "mesa": "table", "arma": "weapon",
+          "pistola": "pistol", "rifle": "rifle", "traje": "suit", "robot": "robot", "estatua": "statue", "piramide": "pyramid",
+          "pirámide": "pyramid", "helicoptero": "helicopter", "helicóptero": "helicopter", "tanque": "tank", "submarino": "submarine"}
+
+
+def holo_queries(what: str) -> list[str]:
+    """What to search Sketchfab for, best first: as he said it, in English, then shorter (the name without the extra
+    word in front: "armadura iron man" -> "iron man"). At most 4 searches."""
+    words = what.split()
+    en = [_ES_EN.get(w.lower(), w) for w in words]
+    out = [" ".join(words), " ".join(en)]
+    for k in range(len(en) - 1, 1, -1):  # without the words in front ("armadura", "casco"): the name stays, 2+ words
+        out.append(" ".join(en[-k:]))
+    seen, res = set(), []
+    for q in out:
+        if q.lower() not in seen:
+            seen.add(q.lower()); res.append(q)
+    return res[:4]
+
+
 def holo_workdir() -> str:
     """A light folder for the hologram worker: only what modeling needs, so each step doesn't re-read his whole
     workspace (that made a hologram cost ~250k tokens)."""
@@ -556,7 +583,10 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
     def work() -> None:
         try:
             before = holo.newest()
-            got = holo.post({"query": what, "strict": True}, open_holo, lang)  # real model: no agent, no tokens
+            for q in holo_queries(what):  # real model: no agent, no tokens
+                got = holo.post({"query": q, "strict": True}, open_holo, lang)
+                if got.get("ok") or got.get("error") == "no token":
+                    break
             found = bool(got.get("ok"))
             if found:
                 holo.spent(before, {"input": 0, "output": 0, "total": 0})
@@ -579,7 +609,7 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
     fresh = time.time() - _show["seen"] > 10  # no panel open: it opens now and takes a moment to load
     open_holo()  # open the view now, while Sketchfab is searched, not after
     _in_thread(work)
-    decided.wait(7.0 if fresh else 4.0)
+    decided.wait(8.0 if fresh else 5.0)
     with lock:
         first["answered"] = True
         found = first["found"]
