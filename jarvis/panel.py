@@ -521,7 +521,7 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
                     first["found"] = False
                 decided.set()
             before, used = holo.newest(), {}
-            answer = brain.ask(HOLO_TASK.format(tried=tried) + text, timeout=1800, session=brain.side("holo"), usage=used)
+            answer = brain.ask(HOLO_TASK.format(tried=tried) + text, timeout=1800, session=brain.side("holo"), usage=used, about=text)
             holo.spent(before, used)  # what it cost, always: on the hologram and under the answer
             cost = holo.tokens_line(used, es) or ("Tokens: el agente no los informó." if es else "Tokens: the agent didn't report them.")
             tell(answer.split("\n\n")[0].strip(), answer + "\n\n" + cost)
