@@ -217,11 +217,18 @@ def _start_guard() -> None:
         return
 
     def watch() -> None:
-        silent = 0
+        silent, fought = 0, 0
         while _manual:
             time.sleep(5)
             data = sensors()
             cpu = data.get("cpu_c")
+            # something else moved a fan JARVIS holds (Armoury Crate after the PC wakes up, the BIOS after sleep): set it again
+            moved = [c for c in data.get("controls", []) if c["id"] in _manual and abs(c["pct"] - _manual[c["id"]]) > 5]
+            for c in moved:
+                _send(c["id"], _manual[c["id"]])
+            fought = fought + 1 if moved else 0
+            if fought == 3:
+                _guard.update(note="another program keeps changing the fans (Armoury Crate / Fan Xpert?)", when=time.strftime("%H:%M"))
             silent = silent + 1 if "error" in data or cpu is None else 0  # no CPU temperature = blind: same as no readings
             why = (f"CPU {cpu:.0f} °C" if cpu is not None and cpu >= conf()["fan_guard_c"]
                    else "no CPU temperature for 30 s" if silent >= 6 else "")
@@ -287,8 +294,33 @@ def lights() -> dict:
         return {"error": "no_openrgb" if "Connection" in name or "Timeout" in name or "OSError" in name else f"{name}: {e}"[:200]}
 
 
-def set_lights(action: str, device="all", value: str = "") -> str | None:
+LIGHTS_LAST = settings.DATA / "lights-last.json"  # put back after a restart or when the PC wakes up (the board forgets Direct colors)
+
+
+def set_lights(action: str, device="all", value: str = "", remember: bool = True) -> str | None:
     """action: color (#rrggbb), effect (a mode name the device has), off. device: an OpenRGB id or "all"."""
+    err = _set_lights(action, device, value)
+    if not err and remember:
+        try:
+            LIGHTS_LAST.write_text(json.dumps({"action": action, "device": device, "value": value}), encoding="utf-8")
+        except OSError:
+            pass
+    return err
+
+
+def restore_lights() -> None:
+    """The last lights JARVIS set, again (OpenRGB may still be starting: tries for a minute)."""
+    try:
+        last = json.loads(LIGHTS_LAST.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    for _ in range(12):
+        if not _set_lights(last.get("action", ""), last.get("device", "all"), last.get("value", "")):
+            return
+        time.sleep(5)
+
+
+def _set_lights(action: str, device="all", value: str = "") -> str | None:
     from openrgb.utils import RGBColor
     if action == "color" and not re.fullmatch(r"#?[0-9a-fA-F]{6}", value or ""):
         return "Color must look like #00aaff."
@@ -346,8 +378,12 @@ REQUEST, RESULT = settings.DATA / "hardware-request.json", settings.DATA / "hard
 def serve_requests() -> None:
     """Runs inside JARVIS (started by the panel): does what `python jarvis/hardware.py "<words>"` asked."""
     def loop() -> None:
+        tick = time.time()
         while True:
             time.sleep(0.5)
+            if time.time() - tick > 30:  # the PC slept and woke up: boards reset lights and fans then
+                threading.Thread(target=_after_wake, daemon=True).start()
+            tick = time.time()
             try:
                 if not REQUEST.exists():
                     continue
@@ -359,6 +395,13 @@ def serve_requests() -> None:
             except Exception as e:  # noqa: BLE001
                 print("Hardware request:", e)
     threading.Thread(target=loop, name="hardware-requests", daemon=True).start()
+
+
+def _after_wake() -> None:
+    time.sleep(10)  # let LHM, OpenRGB and the board settle
+    restore_lights()
+    for i, v in list(_manual.items()):
+        _send(i, v)
 
 
 def cli(words: str) -> str:
