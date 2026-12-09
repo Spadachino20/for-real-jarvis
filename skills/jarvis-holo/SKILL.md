@@ -70,7 +70,7 @@ export default function build(THREE, kit) {
 }
 ```
 
-- `kit.car({style, length, width, height, wheelbase, wheel, ground, front, tire, spokes})`: a whole car with a
+- `kit.car({style, length, width, height, wheelbase, wheel, ground, front, tire, spokes, rim})`: a whole car with a
   smooth body, windows, doors, lights, grille, mirrors and wheels with rims and brakes. style: `sedan`,
   `hatchback`, `suv`, `coupe` (`sports`, front engine), `supercar` (`hypercar`, mid engine: Ferrari, Lamborghini,
   Bugatti), `pickup`, `wagon`, `van`. Add the car's signature lines yourself: `car.userData.onBody(x, y, side)`
@@ -78,7 +78,7 @@ export default function build(THREE, kit) {
   `ground` = clearance, `front` = bumper to front axle. Front is +x, y is up.
 - `kit.loft([{x, bottom, top, width, round, pinch}, ...])`: a smooth body through cross-sections along x (a plane's
   fuselage, a boat, a rocket, a bottle). `round` 2 = oval, 4+ = boxy; `pinch` < 1 narrows the top.
-- `kit.wheel(diameter, width, {spokes})`, `kit.curve([[t, v], ...])` (a smooth function for your own shapes),
+- `kit.wheel(diameter, width, {spokes, rim})` (rim = the real rim diameter in metres: 20" = 0.508), `kit.curve([[t, v], ...])` (a smooth function for your own shapes),
   `kit.label(text, {size, color})` (text for axes, values, parts).
 - Only shapes matter: every mesh glows as a hologram in the orb's color, so skip materials and lights.
   `mesh.userData.color = "#ff8a3d"` tints a part (highlight, a second series); `mesh.userData.edges = false` drops
@@ -101,6 +101,14 @@ export default function build(THREE, kit) {
   shows and let the main body hide the rest.
 - Keep it symmetric: build one side's details and mirror them with `side = 1 / -1`.
 - Check the flat side and top `holo-snap` pictures first: if the silhouette is right, the rest follows.
+- Compare the side picture with a real side photo at the same scale: line up both wheel centers and the ground,
+  then check, from front to back, nose height, hood/fender line, windshield base, roof peak, deck or haunches,
+  tail. Measure heights in wheel diameters (it works on any photo). A 3/4 photo makes the near end and the roof
+  look bigger: trust the wheel centers, the sills and the arches more than the far edges.
+- A volume shows only where it pokes out of the body: if a fender or haunch is lower than the body around it, the
+  side view never sees it. Give it real heights (in meters) above the body where the real car has a shoulder.
+- Ends of overlapping volumes: taper them (narrower and lower) inside the body, or their flat end shows as a box.
+- Wheels: use the real rim size (`rim`); a thick tire with a small rim is what makes a car look like a toy.
 
 ## Rules
 

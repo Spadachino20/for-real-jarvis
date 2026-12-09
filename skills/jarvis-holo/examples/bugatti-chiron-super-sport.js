@@ -1,5 +1,5 @@
 // Bugatti Chiron Super Sport (2021): 4.733 m long (longtail), 2.038 m wide, 1.212 m high, 2.711 m wheelbase,
-// 285/30 R20 front (0.68 m), 355/25 R21 rear (0.71 m). Built from its real silhouette: low narrow center body with a
+// 285/30 R20 front (0.68 m), 355/25 R21 rear (0.71 m). Checked against a real side photo lined up on the wheels. Built from its real silhouette: low narrow center body with a
 // teardrop cabin, big front fenders and rear haunches, the C-line, horseshoe grille, quad headlights, central fin,
 // full-width rear light bar, longtail with four exhausts.
 export default function build(THREE, kit) {
@@ -8,8 +8,8 @@ export default function build(THREE, kit) {
   const T = (x) => (front - x) / L;                      // 0 at the nose, 1 at the tail
 
   // ---- center body: hood, teardrop cabin, engine deck, longtail ----
-  const top = kit.curve([[0, .30], [.07, .40], [.15, .47], [.235, .54], [.29, .74], [.35, .93],
-                         [.42, 1.0], [.50, .985], [.58, .91], [.66, .82], [.76, .775], [.88, .76], [.96, .755], [.99, .70], [1, .56]].map(([t, v]) => [t, v * H]));
+  const top = kit.curve([[0, .42], [.06, .50], [.14, .56], [.235, .64], [.29, .77], [.35, .93],
+                         [.42, 1.0], [.50, .985], [.58, .93], [.66, .88], [.76, .86], [.88, .84], [.96, .82], [.99, .76], [1, .62]].map(([t, v]) => [t, v * H]));
   const half = kit.curve([[0, .66], [.05, .80], [.12, .86], [.3, .86], [.5, .84], [.75, .90], [.92, .92], [.99, .86], [1, .80]].map(([t, v]) => [t, v * W / 2]));
   const arch = (x, xa, R) => { const r = R * 1.12, d = x - xa; return Math.abs(d) < r ? R + Math.sqrt(r * r - d * d) * 0.97 : 0; };
   const bottom = (x) => Math.max(x > front - 0.06 ? 0.10 + (x - (front - 0.06)) * 2 : x < -front + 0.25 ? 0.12 + (-front + 0.25 - x) * 0.6 : 0.095, arch(x, xf, Rf), arch(x, xr, Rr));
@@ -33,14 +33,14 @@ export default function build(THREE, kit) {
     const m = kit.loft(s, {lines: false}); m.position.z = z; return m;
   };
   for (const side of [1, -1]) {
-    g.add(pod(front - 0.04, xf - 0.75, [[0, .40], [.35, .62], [.58, .70], [.85, .63], [1, .47]], [[0, .26], [.4, .62], [.65, .66], [1, .32]], side * (W / 2 - 0.33), Rf, xf));
-    g.add(pod(xr + 1.0, -front + 0.04, [[0, .60], [.35, .83], [.6, .86], [.9, .82], [1, .78]], [[0, .26], [.3, .66], [.8, .68], [1, .62]], side * (W / 2 - 0.34), Rr, xr));
+    g.add(pod(front - 0.04, xf - 1.05, [[0, .52], [.3, .70], [.55, .79], [.8, .81], [1, .78]], [[0, .26], [.4, .62], [.6, .64], [.8, .50], [1, .26]], side * (W / 2 - 0.33), Rf, xf));
+    g.add(pod(xr + 1.0, -front + 0.04, [[0, .86], [.3, 1.0], [.6, 1.03], [.9, .99], [1, .93]], [[0, .12], [.2, .46], [.4, .66], [.8, .68], [1, .62]], side * (W / 2 - 0.34), Rr, xr));
   }
 
   // ---- wheels: 20" front, 21" rear, ten thin spokes ----
   for (const side of [1, -1]) {
-    const f = kit.wheel(Rf * 2, 0.285, {spokes: 10}); f.position.set(xf, Rf, side * (W / 2 - 0.20)); if (side < 0) f.rotation.y = Math.PI; g.add(f);
-    const r = kit.wheel(Rr * 2, 0.355, {spokes: 10}); r.position.set(xr, Rr, side * (W / 2 - 0.22)); if (side < 0) r.rotation.y = Math.PI; g.add(r);
+    const f = kit.wheel(Rf * 2, 0.285, {spokes: 10, rim: 0.508}); f.position.set(xf, Rf, side * (W / 2 - 0.20)); if (side < 0) f.rotation.y = Math.PI; g.add(f);
+    const r = kit.wheel(Rr * 2, 0.355, {spokes: 10, rim: 0.533}); r.position.set(xr, Rr, side * (W / 2 - 0.22)); if (side < 0) r.rotation.y = Math.PI; g.add(r);
   }
 
   const glow = "#ff8a3d";
@@ -52,13 +52,11 @@ export default function build(THREE, kit) {
   const onSide = (pts2, side) => pts2.map(([x, y]) => kit.onSurface(g, x, y, side)).filter(Boolean);
 
   // ---- the C-line: from the roof behind the A-pillar, back around the side intake, forward along the sill ----
-  const C = new THREE.CubicBezierCurve(new THREE.Vector2(0.95, 1.06), new THREE.Vector2(-0.95, 1.38), new THREE.Vector2(-1.15, 0.12), new THREE.Vector2(0.78, 0.30));
+  const C = new THREE.CubicBezierCurve(new THREE.Vector2(0.90, 1.10), new THREE.Vector2(-1.30, 1.32), new THREE.Vector2(-1.35, 0.08), new THREE.Vector2(0.92, 0.24));
   for (const side of [1, -1]) {
     g.add(tube(onSide(C.getPoints(70).map((p) => [p.x, p.y]), side), 0.022, glow));
-    // the air intake inside the C: vertical slats
-    for (const x of [-0.25, -0.38, -0.51]) g.add(line(onSide([[x, 0.42], [x, 0.58], [x, 0.74]], side)));
     // side window: a teardrop inside the C
-    const win = [[0.92, 0.86], [0.55, 1.04], [0.12, 1.10], [-0.22, 1.02], [-0.28, 0.90], [0.10, 0.84], [0.6, 0.82]];
+    const win = [[0.88, 0.92], [0.55, 1.08], [0.10, 1.13], [-0.35, 1.06], [-0.48, 0.94], [-0.10, 0.90], [0.50, 0.89]];
     g.add(line(onSide(new THREE.SplineCurve(win.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(50).map((p) => [p.x, p.y]), side), true));
     // mirror on a stalk at the base of the A-pillar
     const a = kit.onSurface(g, 0.98, 0.86, side);

@@ -103,14 +103,16 @@ export function onSurface(object, x, y, side = 1, lift = 0.006) {
   return hit ? hit.point.clone().add(new THREE.Vector3(0, 0, side * lift)) : null;
 }
 
-/** kit.wheel(diameter, width, {spokes}): tire, rim with spokes, brake disc. Axis along z, centered. */
-export function wheel(d = 0.66, width = 0.22, {spokes = 5} = {}) {
-  const g = new THREE.Group(), R = d / 2, tube = width / 2;
-  const tire = new THREE.Mesh(new THREE.TorusGeometry(R - tube * 0.9, tube, 18, 64), new THREE.MeshBasicMaterial());
-  tire.scale.z = 1; tire.userData.edges = false; g.add(tire);
-  const rimR = R - tube * 1.55, face = width * 0.32;
-  const rim = new THREE.Mesh(new THREE.CylinderGeometry(rimR, rimR, width * 0.9, 48, 1, true), new THREE.MeshBasicMaterial());
-  rim.rotation.x = Math.PI / 2; rim.userData.edges = false; g.add(rim);
+/** kit.wheel(diameter, width, {spokes, rim}): tire, rim (rim = its diameter in m, 20" = 0.508) with spokes, brake disc. Axis along z, centered. */
+export function wheel(d = 0.66, width = 0.22, {spokes = 5, rim = d * 0.66} = {}) {
+  // rim = the rim's diameter in metres (a 20" rim is 0.508). The tire's sidewall is only what's left between the two,
+  // so low-profile tires look thin, the way they do on the real car (a fat donut made every car look like a toy).
+  const g = new THREE.Group(), R = d / 2, wall = Math.max(0.03, R - rim / 2);
+  const tire = new THREE.Mesh(new THREE.TorusGeometry(R - wall / 2, wall / 2, 18, 64), new THREE.MeshBasicMaterial());
+  tire.scale.z = (width / 2) / (wall / 2); tire.userData.edges = false; g.add(tire);
+  const rimR = R - wall, face = width * 0.32;
+  const rimM = new THREE.Mesh(new THREE.CylinderGeometry(rimR, rimR, width * 0.9, 48, 1, true), new THREE.MeshBasicMaterial());
+  rimM.rotation.x = Math.PI / 2; rimM.userData.edges = false; g.add(rimM);
   const lip = new THREE.Mesh(new THREE.TorusGeometry(rimR, 0.012, 6, 64), new THREE.MeshBasicMaterial()); lip.position.z = face; lip.userData.edges = false; g.add(lip);
   const hub = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.2, rimR * 0.24, 0.05, 20), new THREE.MeshBasicMaterial());
   hub.rotation.x = Math.PI / 2; hub.position.z = face; g.add(hub);
@@ -224,7 +226,7 @@ export function car(o = {}) {
   body.add(face(1, top(1) - H * .14, top(1) - H * .04, W * .14));
 
   for (const tw of [tf, tr]) both((side) => {
-    const w = wheel(D, o.tire ?? Math.max(.19, D * .33), {spokes: o.spokes ?? 5});
+    const w = wheel(D, o.tire ?? Math.max(.19, D * .33), {spokes: o.spokes ?? 5, rim: o.rim ?? D * .66});
     w.position.set(xOf(tw), R, side * (W / 2 - (o.tire ?? D * .33) / 2 - .03));
     if (side < 0) w.rotation.y = Math.PI;
     g.add(w);
