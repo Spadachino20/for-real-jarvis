@@ -11,6 +11,7 @@ The view tells the orb whether it really showed it (or the error), so the agent 
 from __future__ import annotations
 
 import json
+import math
 import re
 import shutil
 import threading
@@ -125,7 +126,7 @@ def pick(query: str, results: list[dict], bad: set[str]) -> list[dict]:
         text = _norm(r.get("name", "") + " " + " ".join(t.get("name", "") for t in r.get("tags") or []))
         name = _norm(r.get("name", ""))
         hit = sum(w in text.split() for w in words) / max(1, len(words)) + 0.5 * sum(w in name.split() for w in words) / max(1, len(words))
-        score = hit * 10 - rank * 0.25 + min(r.get("likeCount") or 0, 400) / 400 + (0.6 if r.get("staffpickedAt") else 0)
+        score = hit * 10 - rank * 0.25 + 1.5 * math.log10(1 + (r.get("likeCount") or 0)) + (0.6 if r.get("staffpickedAt") else 0)  # the well-known one, not an odd remix
         score -= 2 if faces and faces < 800 else 0  # a few hundred triangles: a low-poly toy, not what he asked for
         score -= 1 if faces > 600_000 else 0
         scored.append((score, r))

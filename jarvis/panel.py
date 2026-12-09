@@ -458,7 +458,7 @@ _HOLO = re.compile(r"holo?gram|\bholos?\b|proyecci[oó]n|(?:modelo|dibujo|gr[aá
 _HOLO_WORDS = re.compile(r"\b(?:jarvis|por favor|please|s[eé]ñor|sir|hac[eé]|haceme|hazme|haz|cre[aá]|cr[eé]ame|arm[aá]|armame|"
                          r"mostr[aá](?:me)?|muestra(?:me)?|ense[nñ][aá]me|pon[eé]|ponme|poneme|quiero|quisiera|ver|make|build|show|"
                          r"me|give|create|model[aá](?:me)?|can you|could you|pod[eé]s|puedes|"
-                         r"holo?gramas?|holograms?|holos?|proyecci[oó]n|modelos?|models?|dibujos?|drawings?|gr[aá]ficos?|charts?|maquetas?|renders?|"
+                         r"holo?gramas?|holograms?|holos?|armaduras?|trajes?|figuras?|versi[oó]n|proyecci[oó]n|modelos?|models?|dibujos?|drawings?|gr[aá]ficos?|charts?|maquetas?|renders?|"
                          r"en 3\s?d|in 3\s?d|3\s?d|tridimensional(?:es)?|"
                          r"un|una|uno|unos|unas|el|la|los|las|lo|del|de|of|a|an|the|some|for|para|mi|my|tu|your|otro|otra|another)\b", re.I)
 
