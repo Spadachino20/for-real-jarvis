@@ -412,16 +412,49 @@ def alive() -> bool:
 _last_restart = 0.0
 
 
-def restart() -> bool:
-    """Runs your restart_command (if you set one), at most every 5 minutes."""
+def _restart_openclaw() -> None:
+    """No restart_command: close OpenClaw's gateway and start it again the way the house does (house.py)."""
+    from . import house
+    if house.GATEWAY_VBS.exists():
+        house._gateway_procs()
+        time.sleep(2)
+        subprocess.Popen(["explorer.exe", str(house.GATEWAY_VBS)])  # outside any job: closing the orb won't take it down
+    else:
+        subprocess.Popen("openclaw gateway restart", shell=True, creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+def restart(by_hand: bool = False) -> bool:
+    """Brings your agent back. On its own (the agent is down) it runs your restart_command, at most every 5 minutes.
+    By hand (the panel's Restart agent button) it works with no setup too:
+      claude-cli (light house): closes the `claude` it keeps open; the next question opens a fresh one, same conversation.
+      openclaw: your restart_command if you set one, else it restarts the gateway."""
     global _last_restart
-    command = _agent().get("restart_command") if _agent()["kind"] != "claude-cli" else None  # light house: never start OpenClaw
-    if not command or time.time() - _last_restart < 300:
+    a = _agent()
+    if a["kind"] == "claude-cli":  # light house: never start OpenClaw
+        if not by_hand:
+            return False
+        print(time.strftime("%H:%M:%S"), "light house: restarting claude (by hand)")
+        _cli.stop()
+        threading.Thread(target=_warm_cli, daemon=True).start()
+        return True
+    command = a.get("restart_command")
+    if not by_hand and (not command or time.time() - _last_restart < 300):
         return False
+    if not command and a["kind"] != "openclaw":
+        return False  # Hermes / any other agent: only you know how it starts
     _last_restart = time.time()
-    print(time.strftime("%H:%M:%S"), "agent down: running restart_command")
-    subprocess.Popen(command, shell=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    print(time.strftime("%H:%M:%S"), "restarting the agent:", command or "the OpenClaw gateway")
+    if command:
+        subprocess.Popen(command, shell=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        threading.Thread(target=_restart_openclaw, daemon=True).start()
     return True
+
+
+def can_restart() -> bool:
+    """The panel shows Restart agent only when it does something."""
+    a = _agent()
+    return a["kind"] in ("claude-cli", "openclaw") or bool(a.get("restart_command"))
 
 
 WHO = ("[SETUP - reply with ONE line of JSON and nothing else] The voice orb on this PC is about to show your name. "
