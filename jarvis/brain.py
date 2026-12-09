@@ -327,7 +327,7 @@ def tokens_of(data: dict) -> dict:
 
 
 def ask(content, timeout: int = 300, session: str | None = None, usage: dict | None = None, about: str | None = None,
-        workdir: str | None = None) -> str:
+        workdir: str | None = None, max_turns: int | None = None) -> str:
     """session: another conversation of your agent (background tasks), so the main one stays free.
     usage: a dict that gets the tokens the answer took ({"input", "output", "total"}) when the agent says.
     about: his own words, to pick the model by (a task's instructions saying "compare" aren't him asking for a hard one).
@@ -339,7 +339,7 @@ def ask(content, timeout: int = 300, session: str | None = None, usage: dict | N
         if session:  # a side task: its own one-shot claude, the main one stays free
             text = content if isinstance(content, str) else content[0]["text"]
             import os
-            fmt = ["--output-format", "json"] if usage is not None else []
+            fmt = (["--output-format", "json"] if usage is not None else []) + (["--max-turns", str(max_turns)] if max_turns else [])
             r = subprocess.run(_claude(a) + fmt + ["--no-session-persistence", "--model", _model(a, (about if about is not None else text) if session != "memory" else "")], input=text,
                                cwd=workdir or a.get("workspace") or None, capture_output=True, env={**os.environ, "JARVIS_SIDE_TASK": "1"},
                                text=True, encoding="utf-8", timeout=timeout,

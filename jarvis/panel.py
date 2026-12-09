@@ -474,10 +474,10 @@ announce: dict = {"done": None}  # the orb's "say this when you're free" (set by
 
 HOLO_TASK = ("[HOLOGRAM TASK - in the background: he is doing something else and gets told when it's ready. Use your "
              "jarvis-holo skill. The Holo view ONLY, through pc.ps1 holo / holo-file: never write an HTML page, never "
-             "open the browser. {tried}Real model first: `holo` with an English name (try 2-3 names, check it's the right "
-             "thing). Only if no real model fits, build it with the kit (holo-file) from reference photos and real "
-             "measurements, and compare holo-snap pictures with photos from the same angles; 2 rounds of fixes are enough. "
-             "Keep it short: every step costs tokens. Then answer with ONE short sentence to be read aloud, in the "
+             "open the browser. {tried}You have at most 14 steps and every step costs ~20k tokens: no exploring. "
+             "Real model first: ONE `holo` with a better English name if that makes sense. Else build it with the kit "
+             "(holo-file) from what you know of its real shape and size (look up a photo only if you must), then ONE "
+             "holo-snap and look at only the side and photo-front34 pictures; fix once only if something is clearly off. Then answer with ONE short sentence to be read aloud, in the "
              "SAME language as his request (\"Listo, señor: el Toyota Corolla ya está en el holograma.\" / \"Done, sir: "
              "the Toyota Corolla hologram is ready.\"), a blank line, and what you showed (model and author, or that you built it).]\n")
 
@@ -498,70 +498,96 @@ def holo_workdir() -> str:
     return str(folder)
 
 
+HOLO_TURNS = 14  # the most steps the worker gets: every step re-sends its whole context (~20k tokens)
+_holo_offer: dict = {}  # "no real model of X: shall I build it?" waiting for his yes
+_BUILD_IT = re.compile(r"\bmodel[aá]lo\b|\barm[aá]lo\b|\bhacelo\b|\bconstru[ií]lo\b|\bbuild it\b|\bmake it\b", re.I)
+
+
+def _holo_agent(text: str, tried: str, es: bool, say_es: bool, tell: Callable[[str, str], None]) -> None:
+    """The worker builds it (the expensive path: only when there's no real model and he said yes, or it's a chart)."""
+    try:
+        before, used = holo.newest(), {}
+        answer = brain.ask(HOLO_TASK.format(tried=tried) + text, timeout=1800, session=brain.side("holo"), usage=used,
+                           about=text, workdir=holo_workdir(), max_turns=HOLO_TURNS)
+        holo.spent(before, used)  # what it cost, always: on the hologram and under the answer
+        cost = holo.tokens_line(used, es) or ("Tokens: el agente no los informó." if es else "Tokens: the agent didn't report them.")
+        if not answer.strip():  # it hit the step limit
+            answer = ("Corté el modelado para no gastar más, señor: quedó lo último que alcanzó a mostrar." if say_es
+                      else "I stopped the modeling so it wouldn't cost more, sir: the last version it showed stays.")
+        tell(answer.split("\n\n")[0].strip(), answer + "\n\n" + cost)
+    except Exception as e:  # noqa: BLE001
+        tell(("No pude terminar el modelado: " if say_es else "I couldn't finish the model: ") + type(e).__name__, str(e)[:300])
+    finally:
+        _holo_bg["busy"] = False
+
+
 def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = None) -> str | None:
     """A hologram request. A real Sketchfab model is tried first, right here: found within a few seconds, the answer IS
-    "here it is" (no "I'll let you know" first, which made him wait for both lines). Otherwise the agent models it in a
-    side session (jarvis-holo skill) and the orb says when it's ready."""
-    if not _HOLO.search(text):
-        return None
+    "here it is". No real model: he's asked before the worker builds one (that costs ~100-300k tokens). Charts and
+    diagrams have no real model, so the worker builds those straight away, with a step limit."""
     es = lang == "es"
-    if _holo_bg["busy"]:
-        return "Todavía estoy modelando el anterior, señor." if es else "I'm still modeling the last one, sir."
-    _holo_bg["busy"] = True
     tell = done or announce["done"] or (lambda _s, _f: None)
     say_es = es and not settings.load().get("speak_english")  # what is said out loud goes in the voice's language
+    offer = _holo_offer.get("text") if time.time() - _holo_offer.get("at", 0) < 120 else None
+    if offer and (_YES.match(text) or _BUILD_IT.search(text)) and not _holo_bg["busy"]:  # "sí, modelalo"
+        _holo_offer.clear()
+        _holo_bg["busy"] = True
+        _in_thread(lambda: _holo_agent(offer, f"Sketchfab had no real model of it. ", es, say_es, tell))
+        return "Lo modelo y le aviso, señor." if es else "Building it now, sir. I'll let you know."
+    if not _HOLO.search(text):
+        return None
+    if _holo_bg["busy"]:
+        return "Todavía estoy modelando el anterior, señor." if es else "I'm still modeling the last one, sir."
+    _holo_offer.clear()
     what = holo_subject(text)
     name = what.title() if what.islower() else what
-    quick = bool(what) and not re.search(r"gr[aá]fic|chart|graph|datos|\bdata\b|estad[ií]st|ventas|gastos|sales", text, re.I)
+    quick = bool(what) and not re.search(r"gr[aá]fic|chart|graph|diagram|datos|\bdata\b|estad[ií]st|ventas|gastos|sales", text, re.I)
+    if not quick:  # a chart or a diagram: only the worker can make it
+        _holo_bg["busy"] = True
+        _in_thread(lambda: _holo_agent(text, "", es, say_es, tell))
+        return "Lo armo y le aviso, señor." if es else "Building it now, sir. I'll let you know."
+    _holo_bg["busy"] = True
     ready = (lambda es_: f"Listo, señor: {name} en el holograma." if es_ else f"There you go, sir: {name}, on the hologram.")
+    nothing = (lambda es_: f"No encontré un modelo real de {name}, señor. ¿Lo modelo yo? Gasta bastantes tokens." if es_
+               else f"I found no real model of {name}, sir. Shall I build one? It takes quite a few tokens.")
     first: dict = {"answered": False, "found": None}
     lock, decided = threading.Lock(), threading.Event()
 
     def work() -> None:
         try:
-            tried = ""
-            if quick:  # a real model straight from Sketchfab: no agent, no tokens, a few seconds
-                before = holo.newest()
-                got = holo.post({"query": what, "strict": True}, open_holo, lang)
-                if got.get("ok"):
-                    holo.spent(before, {"input": 0, "output": 0, "total": 0})
-                    with lock:
-                        late, first["found"] = first["answered"], True
-                    decided.set()
-                    if late:  # he was told "looking for it": now say it's there
-                        tell(ready(say_es), (got.get("said") or "") + "\n\n" + ("Tokens: 0 (modelo real de Sketchfab, sin usar al agente)."
-                                                                                if es else "Tokens: 0 (a real Sketchfab model, no agent needed)."))
-                    return
-                tried = f"Sketchfab already had nothing for '{what}' ({(got.get('error') or '')[:80]}). "
-                with lock:
-                    first["found"] = False
-                decided.set()
-            before, used = holo.newest(), {}
-            answer = brain.ask(HOLO_TASK.format(tried=tried) + text, timeout=1800, session=brain.side("holo"), usage=used, about=text, workdir=holo_workdir())
-            holo.spent(before, used)  # what it cost, always: on the hologram and under the answer
-            cost = holo.tokens_line(used, es) or ("Tokens: el agente no los informó." if es else "Tokens: the agent didn't report them.")
-            tell(answer.split("\n\n")[0].strip(), answer + "\n\n" + cost)
+            before = holo.newest()
+            got = holo.post({"query": what, "strict": True}, open_holo, lang)  # real model: no agent, no tokens
+            found = bool(got.get("ok"))
+            if found:
+                holo.spent(before, {"input": 0, "output": 0, "total": 0})
+            else:
+                _holo_offer.update(text=text, at=time.time())
+            with lock:
+                late, first["found"] = first["answered"], found
+            decided.set()
+            if late:  # he was told "looking for it": now say how it went
+                if found:
+                    tell(ready(say_es), (got.get("said") or "") + "\n\n" + ("Tokens: 0 (modelo real de Sketchfab, sin usar al agente)."
+                                                                          if es else "Tokens: 0 (a real Sketchfab model, no agent needed)."))
+                else:
+                    tell(nothing(say_es), nothing(es))
         except Exception as e:  # noqa: BLE001
             decided.set()
-            tell(("No pude terminar el modelado: " if say_es else "I couldn't finish the model: ") + type(e).__name__, str(e)[:300])
+            tell(("No pude buscarlo: " if say_es else "I couldn't look it up: ") + type(e).__name__, str(e)[:300])
         finally:
             _holo_bg["busy"] = False
     fresh = time.time() - _show["seen"] > 10  # no panel open: it opens now and takes a moment to load
-    if quick:
-        open_holo()  # open the view now, while Sketchfab is searched, not after
+    open_holo()  # open the view now, while Sketchfab is searched, not after
     _in_thread(work)
-    if quick:
-        decided.wait(7.0 if fresh else 4.0)
+    decided.wait(7.0 if fresh else 4.0)
     with lock:
         first["answered"] = True
         found = first["found"]
     if found:
         return ready(es)
-    if found is None and quick:
+    if found is None:
         return "Lo busco, señor; le aviso." if es else "Looking for it, sir."
-    return ("No hay un modelo real, señor: lo modelo yo y le aviso." if es and quick else
-            "Lo modelo y le aviso, señor." if es else
-            "No real model, sir: I'll build it and let you know." if quick else "Building it now, sir. I'll let you know.")
+    return nothing(es)
 
 
 # ---------- PC metrics out loud, and WhatsApp to your contacts (with a yes first) ----------

@@ -46,14 +46,10 @@ esté listo." / "Starting the model, sir. I'll let you know when it's ready."
    and run `holo-file`. Shape first: one smooth main body (`kit.loft` with your silhouette heights, or `kit.car` for an
    ordinary car), then the big volumes that stick out (fenders, haunches, engine pods, wings) as their own lofts,
    then the signature details drawn ON the body with `kit.onSurface`. Never a pile of boxes.
-6. **Compare and fix: at least 2 rounds, up to 4.** Run `holo-snap`: it saves flat side, front, rear and top
-   pictures (like a blueprint), a 3/4 one, and photo-like ones taken from where a person would stand
-   (`photo-front`, `photo-front34`, `photo-rear34`, `photo-side`). Get real photos from those same angles (front,
-   front 3/4, rear 3/4, side) and look at each pair: every angle shows mistakes the others hide (the side shows the
-   silhouette, the front shows widths and where the lights sit, the rear 3/4 shows the tail). List what is
-   off (a roof too high, the cabin too far back, wheels too small, a missing intake, a part floating or below the
-   ground). Fix those numbers, `holo-file` again, `holo-snap` again. Stop when the side and top views match the
-   photos' proportions and every signature detail is there.
+6. **Compare once.** Every step costs him ~20k tokens and you have at most 14, so: ONE `holo-snap`, and look at
+   only the `side` and `photo-front34` pictures next to a real photo from about the same angle (the side shows the
+   silhouette, the 3/4 shows widths and the front). Fix once, only what is clearly off (a roof too high, wheels too
+   small, a part floating or below the ground), with one more `holo-file`. No second round unless he asks.
    If `holo-file` says the view had an error, fix the file and run it again.
 7. **Tell him**, in the language he asked in, in ONE short sentence: "Listo, señor: el Toyota Corolla ya está en el
    holograma." / "Done, sir: the Toyota Corolla hologram is ready." Name the author when it is a Sketchfab model.
@@ -120,8 +116,8 @@ export default function build(THREE, kit) {
 
 - ONLY the Holo view, through `pc.ps1 holo` / `holo-file`. Never write an HTML page, a three.js file of your own
   or anything else, and never open the browser for it: that is not a hologram and he can't keep it.
-- Tokens cost him: a real Sketchfab model is the cheap path (one `holo`, no pictures, no compare rounds). Build and
-  compare only when no real model fits, and stop at 2 rounds.
+- Tokens cost him: a real Sketchfab model is the cheap path (one `holo`, no pictures, no compare rounds). Build
+  only when no real model fits, with few steps and one compare round.
 - When he asks by voice, run it and answer in one short line; the view speaks for itself.
 - `holo-snap` pictures are for you to look at; never send them to him unless he asks.
 - He moves it with the mouse: drag to turn, wheel to zoom, double-click to center; "Rayos X" shows the inside.
