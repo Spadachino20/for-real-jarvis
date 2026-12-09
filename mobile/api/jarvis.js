@@ -121,6 +121,9 @@ function systemPrompt(name, lang, voice, { persona = "", notes: notesText = "" }
     `Answer in the user's language${lang === "es" ? " (Spanish)" : ""}. Now: ${now}.`,
     persona ? `\n# Who you are (your own files from the PC: identity, soul, what you know about the user, your memory)\n\n${persona}` : "",
     notesText ? `\n# The user's notes (their second brain)\n\n${notesText}` : "\n(The user has no notes yet.)",
+    // last, so it wins over "nunca invento" in SOUL: small models read that as "no tastes either"
+    "\n# Reminder\nAny 'never invent' rule in your files is about facts only. Favorites, tastes and opinions are yours to pick: " +
+      "when asked, choose one and say why, warmly and in character. Never answer 'I have no favorite' or 'it's not in my notes'.",
   ].join("\n");
 }
 
@@ -154,7 +157,9 @@ const GROQ_MODELS = () => env("GROQ_MODELS", "openai/gpt-oss-120b,qwen/qwen3.8-2
 // Llama 4 Scout/Maverick, the old ones here, were shut down in 2026: every photo failed with "No pude pensar en la nube".
 const GROQ_VISION = () => env("GROQ_VISION_MODELS", "qwen/qwen3.8-27b")
   .split(",").map((s) => s.trim()).filter(Boolean);
-const GROQ_PERSONA_CHARS = 6000, GROQ_NOTES_CHARS = 8000, GROQ_HISTORY_CHARS = 5000;  // ~5.5K tokens in, so a whole request fits the free 6-8K a minute
+// ~6K tokens in, so a whole request fits the free 6-8K a minute. Persona gets the most: IDENTITY+SOUL alone are ~7K chars,
+// and at 6000 SOUL was cut and USER/MEMORY never reached the model (it answered as a cold generic assistant).
+const GROQ_PERSONA_CHARS = 12000, GROQ_NOTES_CHARS = 3500, GROQ_HISTORY_CHARS = 3000;
 const hasBrain = () => !!(env("GROQ_API_KEY") || env("GEMINI_API_KEY"));
 
 async function groq(model, system, history, json) {

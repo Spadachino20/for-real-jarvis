@@ -142,7 +142,8 @@ def persona_files(c: dict | None = None) -> list[dict]:
     root = Path(ws).expanduser()
     if not root.is_dir():
         return []
-    days = sorted((root / "memory").glob("*.md"))[-PERSONA_DAYS:] if (root / "memory").is_dir() else []
+    # only dated days: other memory/ files (a 60K chat dump, private-mode) sort after them and pushed the days out
+    days = sorted((root / "memory").glob("[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md"))[-PERSONA_DAYS:] if (root / "memory").is_dir() else []
     out = []
     for p in [root / n for n in PERSONA] + days:
         try:
@@ -393,7 +394,8 @@ def _check() -> None:
     with tempfile.TemporaryDirectory() as ws:
         (Path(ws) / "memory").mkdir()
         for name, text in (("SOUL.md", "Tenés opiniones."), ("MEMORY.md", "Auto favorito: ..."), ("memory/2026-12-01.md", "viejo"),
-                           *((f"memory/2026-12-{d:02}.md", f"día {d}") for d in range(2, 2 + PERSONA_DAYS)), ("notes.md", "no")):
+                           *((f"memory/2026-12-{d:02}.md", f"día {d}") for d in range(2, 2 + PERSONA_DAYS)), ("notes.md", "no"),
+                           ("memory/conversaciones.md", "dump")):
             (Path(ws) / name).write_text(text, encoding="utf-8")
         real = settings.load
         settings.load = lambda: {"agent": {"kind": "openclaw"}, "agent_openclaw": {"workspace": ws}}
@@ -404,6 +406,7 @@ def _check() -> None:
             settings.load = real
         assert paths[:2] == ["_jarvis/SOUL.md", "_jarvis/MEMORY.md"] and len(paths) == 2 + PERSONA_DAYS, paths
         assert "_jarvis/memory/2026-12-01.md" not in paths and "_jarvis/notes.md" not in paths
+        assert "_jarvis/memory/conversaciones.md" not in paths
     print("phone ok; linked:", linked())
 
 
