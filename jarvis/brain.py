@@ -311,23 +311,47 @@ def _warm_cli() -> None:
             _cli._start()
 
 
-def ask(content, timeout: int = 300, session: str | None = None) -> str:
-    """session: another conversation of your agent (background tasks), so the main one stays free."""
+def tokens_of(data: dict) -> dict:
+    """{"input", "output", "total"} from a claude -p JSON result or an OpenAI-style "usage" (cached input counts as input)."""
+    per = (data.get("modelUsage") or {}).values()
+    if per:
+        i = sum((m.get("inputTokens") or 0) + (m.get("cacheReadInputTokens") or 0) + (m.get("cacheCreationInputTokens") or 0) for m in per)
+        o = sum(m.get("outputTokens") or 0 for m in per)
+    else:
+        u = data.get("usage") or {}
+        i = (u.get("input_tokens") or u.get("prompt_tokens") or 0) + (u.get("cache_read_input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0)
+        o = u.get("output_tokens") or u.get("completion_tokens") or 0
+    return {"input": int(i), "output": int(o), "total": int(i + o)} if i or o else {}
+
+
+def ask(content, timeout: int = 300, session: str | None = None, usage: dict | None = None) -> str:
+    """session: another conversation of your agent (background tasks), so the main one stays free.
+    usage: a dict that gets the tokens the answer took ({"input", "output", "total"}) when the agent says."""
     import httpx
     a = _agent()
     if a["kind"] == "claude-cli":
         if session:  # a side task: its own one-shot claude, the main one stays free
             text = content if isinstance(content, str) else content[0]["text"]
             import os
-            r = subprocess.run(_claude(a) + ["--no-session-persistence", "--model", _model(a, text if session != "memory" else "")], input=text,
+            fmt = ["--output-format", "json"] if usage is not None else []
+            r = subprocess.run(_claude(a) + fmt + ["--no-session-persistence", "--model", _model(a, text if session != "memory" else "")], input=text,
                                cwd=a.get("workspace") or None, capture_output=True, env={**os.environ, "JARVIS_SIDE_TASK": "1"},
                                text=True, encoding="utf-8", timeout=timeout,
                                creationflags=subprocess.CREATE_NO_WINDOW)
-            return r.stdout.strip()
+            if usage is None:
+                return r.stdout.strip()
+            try:
+                data = json.loads(r.stdout)
+            except ValueError:
+                return r.stdout.strip()
+            usage.update(tokens_of(data))
+            return str(data.get("result") or "").strip()
         return "".join(_cli.stream(content)).strip()
     r = httpx.post(a["url"].rstrip("/") + "/v1/chat/completions", timeout=timeout, headers=_headers(session),
                    json={"model": a["model"], "messages": _messages(content)})
     r.raise_for_status()
+    if usage is not None:
+        usage.update(tokens_of(r.json()))
     answer = (r.json()["choices"][0]["message"]["content"] or "").strip()
     _remember(content, answer)
     return answer

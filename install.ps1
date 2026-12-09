@@ -223,7 +223,7 @@ foreach ($s in Get-ChildItem "skills" -Directory) {
     New-Item -ItemType Directory -Force $dest | Out-Null
     (Get-Content "$($s.FullName)\SKILL.md" -Raw -Encoding UTF8).Replace("{{JARVIS_HOME}}", $Root) | Set-Content "$dest\SKILL.md" -Encoding UTF8
 }
-Say "Skills installed in $skillsDir (jarvis-pc, jarvis-modes, jarvis-personalize, jarvis-reminders)."
+Say "Skills installed in $skillsDir (jarvis-pc, jarvis-modes, jarvis-personalize, jarvis-reminders, jarvis-holo)."
 if ($Who -eq "agent") { Say "Your agent keeps its personality, memory and notes: nothing of that was changed." }
 Say "Asking it for one word, to see that it answers..."
 $ErrorActionPreference = "Continue"

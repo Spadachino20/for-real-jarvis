@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
 
-from . import brain, settings
+from . import brain, holo, settings
 
 PORT = 18790
 LOG = settings.DATA / "jarvis.log"
@@ -446,6 +446,48 @@ def background_reply(text: str, lang: str, done: Callable[[str, str], None]) -> 
     return "Entendido, señor. Le aviso cuando termine." if es else "On it, sir. I'll let you know when it's done."
 
 
+# ---------- holograms: "haceme un holograma de un Corolla" -> modeled in the background, he says when it's ready ----------
+
+_HOLO = re.compile(r"holo?gram|proyecci[oó]n|(?:modelo|dibujo|gr[aá]fico|maqueta|render|model|drawing|chart)s? (?:en |in )?3\s?d\b|"
+                   r"\b3\s?d (?:model|drawing|chart|render)|\b(?:en|in) 3\s?d\b|tridimensional", re.I)
+_holo_bg = {"busy": False}
+announce: dict = {"done": None}  # the orb's "say this when you're free" (set by __main__), for requests typed in the panel
+
+HOLO_TASK = ("[HOLOGRAM TASK - in the background: he is doing something else and gets told when it's ready. Use your "
+             "jarvis-holo skill and go through ALL its steps in order until the Holo view really shows it and it looks "
+             "right: real model first (holo), check it's the right thing; else get reference photos and the real "
+             "measurements, build it from them with the kit (holo-file), and compare holo-snap pictures with photos from the same angles (side, front, 3/4 front and rear) "
+             "for at least 2 rounds of fixes. Then answer with ONE short sentence to be read aloud, in the "
+             "SAME language as his request (\"Listo, señor: el Toyota Corolla ya está en el holograma.\" / \"Done, sir: "
+             "the Toyota Corolla hologram is ready.\"), a blank line, and what you showed (model and author, or that you built it).]\n")
+
+
+def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = None) -> str | None:
+    """A hologram request: the agent models it in a side session (jarvis-holo skill) and the orb says when it's ready."""
+    if not _HOLO.search(text):
+        return None
+    es = lang == "es"
+    if _holo_bg["busy"]:
+        return "Todavía estoy modelando el anterior, señor." if es else "I'm still modeling the last one, sir."
+    _holo_bg["busy"] = True
+    tell = done or announce["done"] or (lambda _s, _f: None)
+
+    def work() -> None:
+        try:
+            before, used = holo.newest(), {}
+            answer = brain.ask(HOLO_TASK + text, timeout=1800, session=brain.side("holo"), usage=used)
+            holo.spent(before, used)  # what it cost, always: on the hologram and under the answer
+            cost = holo.tokens_line(used, es) or ("Tokens: el agente no los informó." if es else "Tokens: the agent didn't report them.")
+            tell(answer.split("\n\n")[0].strip(), answer + "\n\n" + cost)
+        except Exception as e:  # noqa: BLE001
+            tell(("No pude terminar el modelado: " if es else "I couldn't finish the model: ") + type(e).__name__, str(e)[:300])
+        finally:
+            _holo_bg["busy"] = False
+    _in_thread(work)
+    return ("Enseguida empiezo el modelado, señor. Le aviso cuando esté listo." if es
+            else "Starting the model now, sir. I'll let you know when it's ready.")
+
+
 # ---------- PC metrics out loud, and WhatsApp to your contacts (with a yes first) ----------
 
 _METRICS = re.compile(r"c[oó]mo (?:va|est[aá]) (?:la|mi) (?:pc|compu)|m[eé]tricas|how(?:'s| is) (?:my|the) pc|pc stats", re.I)
@@ -538,6 +580,13 @@ def show_reply(text: str, lang: str, done: Callable[[str], None]) -> str | None:
         done(spoken.strip())
     _in_thread(work)
     return "Ahora se lo muestro, señor." if lang == "es" else "Putting it on screen, sir."
+
+
+def open_holo() -> None:
+    """A new hologram: an open panel jumps to its Holo tab by itself; with none open, open one there."""
+    _cache.pop("holo", None)
+    if time.time() - _show["seen"] > 10 and hasattr(os, "startfile"):
+        os.startfile(f"http://127.0.0.1:{PORT}/#hologram")
 
 
 _pending: dict = {}  # a mode waiting for your "yes" (modes with "confirm")
@@ -745,7 +794,8 @@ def status(orb: Callable[[], dict]) -> dict:
             "main": _cached("main", 6, main_session) if up and kind() == "openclaw" else {},
             "timings": _cached("timings", 3, timings), "music": _cached("music", 8, music),
             "pc": _cached("pc", 20, pc), "temps": _cached("temps", 5, _temps), "crashes": _cached("crashes", 300, crashes),
-            "modes": modes(), "mode": _mode, "chat": _chat, "show": {"id": _show["id"]}, "look": look()}
+            "modes": modes(), "mode": _mode, "chat": _chat, "show": {"id": _show["id"]}, "look": look(),
+            "holo": {"id": _cached("holo", 1, holo.current_id)}}
 
 
 def _temps() -> dict:
@@ -762,6 +812,9 @@ def look() -> str:
 
 OPENCLAW_ONLY = {"/api/tokens": ("tokens", 60, tokens),
                  "/api/sessions": ("sessions", 10, sessions), "/api/logs": ("logs", 4, logs)}
+THREE_FILES = {"/static/three/three-holo.js": "text/javascript; charset=utf-8", "/static/three/draco/draco_wasm_wrapper.js":
+               "text/javascript; charset=utf-8", "/static/three/draco/draco_decoder.wasm": "application/wasm",
+               "/static/holo-kit.js": "text/javascript; charset=utf-8"}
 ICONS = {"/static/orb-192.png": (192, False), "/static/orb-512.png": (512, False),
          "/static/orb-maskable.png": (512, True), "/static/orb.ico": (0, False), "/favicon.ico": (0, False)}
 
@@ -818,6 +871,20 @@ def start(orb: Callable[[], dict]) -> str | None:
                     return self._json({"error": "not found"}, 404)
                 skin = (HERE / "static" / "graph-skin.html").read_bytes()  # lights and community focus, kept apart from graphify's file
                 return self._send(200, file.read_bytes().replace(b"</body>", skin + b"</body>", 1), "text/html; charset=utf-8", frame="SAMEORIGIN")
+            if path == "/holo":  # the Holo view (holograms you turn with the mouse), alone or inside the panel's Holo tab
+                ident = settings.identity()
+                html = (HERE / "static" / "holo.html").read_text(encoding="utf-8").replace("__KEY__", KEY).replace("__LANG__", settings.load()["language"])
+                for k in ("name", "short", "color"):
+                    html = html.replace(f"__{k.upper()}__", ident[k])
+                return self._send(200, html.encode(), "text/html; charset=utf-8", frame="SAMEORIGIN")
+            if path in THREE_FILES:  # three.js for the Holo view, kept here so it works offline
+                return self._send(200, (HERE / path.lstrip("/")).read_bytes(), THREE_FILES[path])
+            if path.startswith("/holo/files/"):
+                from urllib.parse import unquote
+                got = holo.file(unquote(path[len("/holo/files/"):]))
+                return self._send(200, *got) if got else self._json({"error": "not found"}, 404)
+            if path == "/api/holo":
+                return self._json(holo.state())
             if path == "/api/orblog":
                 return self._json(orb_log()[::-1])
             if path == "/api/status":
@@ -847,9 +914,13 @@ def start(orb: Callable[[], dict]) -> str | None:
                     or not secrets.compare_digest(self.headers.get("X-Jarvis-Key", ""), KEY)):
                 return self._json({"error": "forbidden"}, 403)
             try:
-                size = min(int(self.headers.get("Content-Length") or 0), 20000)
+                limit = 16_000_000 if self.path.startswith("/api/holo") else 20000  # the Holo view sends its snapshots
+                size = min(int(self.headers.get("Content-Length") or 0), limit)
                 data = json.loads(self.rfile.read(size) or b"{}")
                 path = self.path.split("?")[0]
+                if path == "/api/holo":  # pc.ps1 holo / holo-file (your agent), and the Holo view saying it showed it
+                    _cache.pop("holo", None)
+                    return self._json(holo.post(data, open_holo, settings.load()["language"]))
                 if path == "/api/mode":
                     error = run_mode(str(data.get("id", "")), bool(data.get("leave")))
                 elif path == "/api/chat":
@@ -861,7 +932,7 @@ def start(orb: Callable[[], dict]) -> str | None:
                         return self._json({"ok": True, "error": None})
                     from .house import move_reply
                     from . import hardware
-                    reply = (move_reply(text, lang) or mode_reply(text, lang) or hardware.reply(text, lang)
+                    reply = (move_reply(text, lang) or mode_reply(text, lang) or holo_reply(text, lang) or hardware.reply(text, lang)
                              or show_reply(text, lang, lambda _s: None)) if text else None
                     error = reply if reply else (send_chat(text) if text else "Empty message.")  # the reply shows as a toast
                 elif path == "/api/control":

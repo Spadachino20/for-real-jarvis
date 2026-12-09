@@ -103,8 +103,8 @@ cd for-real-jarvis
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-El instalador encuentra tu agente, prepara Python y la voz, copia 4 skills a tu agente
-(`jarvis-pc`, `jarvis-modes`, `jarvis-personalize`, `jarvis-reminders`) y pone un acceso directo **JARVIS** con el
+El instalador encuentra tu agente, prepara Python y la voz, copia 5 skills a tu agente
+(`jarvis-pc`, `jarvis-modes`, `jarvis-personalize`, `jarvis-reminders`, `jarvis-holo`) y pone un acceso directo **JARVIS** con el
 orbe en tu escritorio. Pregunta antes de cambiar algo en la configuración de tu agente, y lo podés volver a correr cuando quieras.
 
 ## Primeros pasos
@@ -227,6 +227,7 @@ Gemini gratis puede usar lo que ve para mejorar sus modelos, así que no lo deje
 | "Modo trabajo", "juguemos F1" | tus modos |
 | "¿En qué estábamos?" | vuelve a tu última ventana y pedido |
 | "Mostrame los juegos más jugados en Steam" | una tabla en la sección Mostrar del panel; él solo dice una línea |
+| "Haceme un holograma de un Toyota Corolla", "un gráfico 3D de mis gastos" | un holograma 3D en la pestaña Holo del panel que girás con el mouse (modelos reales de Sketchfab con un `sketchfab_token` gratis, o uno que arma él) |
 | "Mandame mis recordatorios por WhatsApp" | a tu propio chat, completos, sin confirmar (`whatsapp_me`, con OpenClaw) |
 | "Poné una playlist navideña en YouTube Music" | busca una y la pone en tu app de YouTube Music |
 | "Dale play", "abrí mi X" cuando el primer intento falla | busca la app o el acceso directo (`apps`), aprieta botones por su texto (`click`) y teclas (`keys`) |
@@ -240,7 +241,7 @@ Gemini gratis puede usar lo que ve para mejorar sus modelos, así que no lo deje
 
 `http://127.0.0.1:18790` (clic derecho en el orbe → Abrir panel). Secciones: **Inicio** (orbe, resumen, modos), **Control** (cambiar de modelo, música, acciones rápidas, interruptores),
 **Chat** (la misma conversación que el orbe), **Modos**, **Tokens** (30 días, por día, sesión y modelo),
-**Automatizaciones** (correr / pausar), **Sesiones**, **PC**, **Hardware** y **Logs**.
+**Automatizaciones** (correr / pausar), **Sesiones**, **PC**, **Holo** (hologramas que girás con el mouse), **Hardware** y **Logs**.
 
 **Hardware** muestra las temperaturas, te deja elegir la velocidad de cada ventilador y cambia tu RGB, con dos programas gratis:
 [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (abrilo como administrador y activá

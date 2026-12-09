@@ -104,8 +104,8 @@ cd for-real-jarvis
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-The installer finds your agent, sets up Python and the voice, copies 4 skills into your agent
-(`jarvis-pc`, `jarvis-modes`, `jarvis-personalize`, `jarvis-reminders`) and puts a **JARVIS** shortcut with the
+The installer finds your agent, sets up Python and the voice, copies 5 skills into your agent
+(`jarvis-pc`, `jarvis-modes`, `jarvis-personalize`, `jarvis-reminders`, `jarvis-holo`) and puts a **JARVIS** shortcut with the
 orb on your desktop. It asks before changing anything in your agent's config, and you can run it again any time.
 
 ## First steps
@@ -229,6 +229,7 @@ Gemini's free tier may use what it sees to improve its models, so don't leave it
 | "Where were we?" | back to your last window and request |
 | "How's my PC?" | CPU, GPU and RAM in one line, instantly |
 | "Show me the most played games on Steam" | a table in the panel's Show section; he only says one line |
+| "Make me a hologram of a Toyota Corolla", "a 3D chart of my expenses" | a 3D hologram in the panel's Holo tab that you turn with the mouse (real models from Sketchfab with a free `sketchfab_token`, or one he builds) |
 | "Send me my reminders on WhatsApp" | to your own chat, complete, no confirmation (`whatsapp_me`, OpenClaw on) |
 | "Put a Christmas playlist on YouTube Music" | finds one and plays it in your installed YouTube Music app |
 | "Press play", "open my X" when the first try fails | it looks for the app or shortcut (`apps`), presses buttons by their text (`click`) and keys (`keys`) |
@@ -242,7 +243,7 @@ Gemini's free tier may use what it sees to improve its models, so don't leave it
 
 `http://127.0.0.1:18790` (right-click the orb → Open panel). Sections: **Home** (orb, summary, modes), **Control** (switch model, music, quick actions, switches),
 **Chat** (the same conversation as the orb), **Modes**, **Tokens** (30 days, per day, session and model),
-**Automations** (run / pause), **Sessions**, **PC**, **Hardware** and **Logs**.
+**Automations** (run / pause), **Sessions**, **PC**, **Holo** (holograms you turn with the mouse), **Hardware** and **Logs**.
 
 **Hardware** shows temperatures, lets you set each fan's speed and changes your RGB, through two free programs:
 [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (run it as administrator and turn on

@@ -41,6 +41,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "{{JARVIS_HOME}}\skills\jarv
 | "type: …", "dictate: …" | `type '<text>'` → pasted where the cursor is; the clipboard is restored |
 | check something on screen | `screenshot` → then look at the image file it returns |
 | "work mode", "let's play X", any of the user's modes | `modes` to list them, `mode <id>` to run one |
+| "make a hologram / 3D model / 3D chart of X" | `holo 'X in English'` or `holo-file`: see the jarvis-holo skill |
 
 ## Figure it out (never "I can't" after one try)
 
