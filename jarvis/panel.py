@@ -460,7 +460,7 @@ _HOLO_WORDS = re.compile(r"\b(?:jarvis|por favor|please|s[eé]ñor|sir|hac[eé]|
                          r"me|give|create|model[aá](?:me)?|can you|could you|pod[eé]s|puedes|"
                          r"holo?gramas?|holograms?|holos?|proyecci[oó]n|modelos?|models?|dibujos?|drawings?|gr[aá]ficos?|charts?|maquetas?|renders?|"
                          r"en 3\s?d|in 3\s?d|3\s?d|tridimensional(?:es)?|"
-                         r"un|una|unos|el|la|los|las|del|de|of|a|an|the|for|para|mi|my)\b", re.I)
+                         r"un|una|uno|unos|unas|el|la|los|las|lo|del|de|of|a|an|the|some|for|para|mi|my|tu|your|otro|otra|another)\b", re.I)
 
 
 def holo_subject(text: str) -> str:
@@ -530,9 +530,12 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
             tell(("No pude terminar el modelado: " if say_es else "I couldn't finish the model: ") + type(e).__name__, str(e)[:300])
         finally:
             _holo_bg["busy"] = False
+    fresh = time.time() - _show["seen"] > 10  # no panel open: it opens now and takes a moment to load
+    if quick:
+        open_holo()  # open the view now, while Sketchfab is searched, not after
     _in_thread(work)
     if quick:
-        decided.wait(4.0)
+        decided.wait(7.0 if fresh else 4.0)
     with lock:
         first["answered"] = True
         found = first["found"]
@@ -639,7 +642,8 @@ def show_reply(text: str, lang: str, done: Callable[[str], None]) -> str | None:
 def open_holo() -> None:
     """A new hologram: an open panel jumps to its Holo tab by itself; with none open, open one there."""
     _cache.pop("holo", None)
-    if time.time() - _show["seen"] > 10 and hasattr(os, "startfile"):
+    if time.time() - _show["seen"] > 10 and time.time() - _show.get("opened", 0) > 20 and hasattr(os, "startfile"):
+        _show["opened"] = time.time()  # one tab, even if it's still loading when the model arrives
         os.startfile(f"http://127.0.0.1:{PORT}/#hologram")
 
 

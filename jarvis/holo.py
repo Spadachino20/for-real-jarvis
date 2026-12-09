@@ -180,8 +180,9 @@ def _download(uid: str, token: str) -> Path:
 
 def names_all(query: str, r: dict) -> bool:
     """Every word asked for is in the model's name or tags ("audi r8" -> an Audi R8, not any Audi)."""
-    text = _norm(r.get("name", "") + " " + " ".join(t.get("name", "") for t in r.get("tags") or [])).split()
-    return all(w in text for w in _norm(query).split() if len(w) > 1)
+    one = lambda w: w[:-1] if len(w) > 3 and w.endswith("s") else w  # "jordans" = "jordan"
+    text = {one(w) for w in _norm(r.get("name", "") + " " + " ".join(t.get("name", "") for t in r.get("tags") or [])).split()}
+    return all(one(w) in text for w in _norm(query).split() if len(w) > 1)
 
 
 def find(query: str, strict: bool = False) -> dict:
@@ -351,7 +352,7 @@ if __name__ == "__main__":  # self-test (no network): picking, paths, scenes
            {"uid": "d", "name": "Honda Civic", "faceCount": 90_000, "likeCount": 2000}]
     assert [r["uid"] for r in pick("Toyota Corolla", res, set())][:2] == ["b", "d"], pick("Toyota Corolla", res, set())
     assert pick("toyota corolla", res, {"b"})[0]["uid"] != "b"
-    assert names_all("Toyota Corolla", res[1]) and not names_all("Toyota Corolla", res[3]) and not names_all("audi r8", res[1])
+    assert names_all("Toyota Corolla", res[1]) and not names_all("Toyota Corolla", res[3]) and not names_all("audi r8", res[1]) and names_all("corollas", res[1])
     with tempfile.TemporaryDirectory() as d:
         BASE = Path(d) / "holo"
         INDEX = BASE / "index.json"
