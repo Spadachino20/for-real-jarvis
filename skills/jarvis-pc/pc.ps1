@@ -9,6 +9,7 @@
 #   click <text> [window]                       (presses a button/link/tab by its visible text, in any app)
 #   keys <SendKeys>                             (keys to the window in front: ^l, {ENTER}, %{F4}...)
 #   whatsapp-me <text>                          (to your own WhatsApp chat, through OpenClaw; "\n" = new line)
+#   house light|big                             (the orb moves you: light house = one `claude`, big = OpenClaw)
 #   ytmusic <search or link>                    (a playlist, in your YouTube Music app if it's installed)
 #   find <part of a file name>                  (Windows search index: ~1 s)
 #   screenshot                                  (saves data\screen.jpg for your image tool)
@@ -36,6 +37,17 @@ function MediaState($s) {
     $st = @{ Playing = "playing"; Paused = "paused"; Stopped = "stopped" }[[string]$s.GetPlaybackInfo().PlaybackStatus]
     $app = ($s.SourceAppUserModelId -split '[_!.]')[0] -replace 'AB$', ''
     "$app ${st}: $($p.Artist) - $($p.Title)"
+}
+
+function Orb([string]$path, $body) {
+    # asks the orb's panel (127.0.0.1:18790) for something; $null if the orb isn't running
+    $keyFile = Join-Path $Root "data\panel.key"
+    if (-not (Test-Path $keyFile)) { return $null }
+    try {
+        $json = [Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Compress))
+        Invoke-RestMethod "http://127.0.0.1:18790$path" -Method Post -ContentType "application/json; charset=utf-8" -Body $json `
+            -Headers @{ "X-Jarvis-Key" = (Get-Content $keyFile -Raw).Trim() } -TimeoutSec 40
+    } catch { $null }
 }
 
 function Ours {
@@ -249,15 +261,27 @@ switch ($Action.ToLower()) {
     }
     "keys" { (New-Object -ComObject WScript.Shell).SendKeys($Arg); "Sent keys: $Arg" }
     "whatsapp-me" {
-        # node straight away: openclaw.cmd (a batch file) drops everything after the first line break
         $me = (Get-Content (Join-Path $Root "data\settings.json") -Raw -Encoding UTF8 | ConvertFrom-Json).whatsapp_me
         if (-not $me) { 'Set your number first: "whatsapp_me": "+591..." in data\settings.json.'; break }
+        $text = $Arg -replace '\\n', "`n"
+        # fast way (~1 s): the orb sends it through the gateway connection it already has
+        $r = Orb "/api/whatsapp-me" @{ text = $text }
+        if ($r -and $r.ok) { "Sent to your WhatsApp ($($text.Split("`n").Count) lines)."; break }
+        # slow way (~10 s, a whole OpenClaw CLI start). node straight away: openclaw.cmd (a batch file) drops everything after the first line break
         $js = Join-Path $env:APPDATA "npm\node_modules\openclaw\dist\index.js"
         if (-not (Test-Path $js)) { "OpenClaw isn't installed here: no WhatsApp."; break }
-        $text = $Arg -replace '\\n', "`n"
         $ErrorActionPreference = "Continue"  # node's deprecation warnings on stderr aren't failures
         $out = & node $js message send --channel whatsapp --target $me -m $text 2>&1 | Out-String
         if ($out -match 'Sent') { "Sent to your WhatsApp ($($text.Split("`n").Count) lines)." } else { "NOT sent: " + ($out.Trim() -split "`n" | Select-Object -Last 2) -join " " }
+    }
+    "house" {
+        # the orb moves you: "light" = closes OpenClaw and answers from one `claude` (same conversation), "big" = back to OpenClaw
+        if ($Arg -notin @("light", "big")) { "Usage: house light|big"; break }
+        $r = Orb "/api/control" @{ action = "house"; value = $(if ($Arg -eq "light") { "light-soon" } else { "big" }) }
+        if (-not $r) { "NOT moved: the orb isn't answering (is JARVIS running?)."; break }
+        if (-not $r.ok) { "NOT moved: $($r.error)"; break }
+        if ($Arg -eq "light") { "The orb is moving you to the light house: OpenClaw closes in ~8 s, so answer in ONE short line now. The orb says it out loud when it's done." }
+        else { "The orb is starting OpenClaw (~1-2 min); it keeps answering from the light house until it's up and says it out loud when it's there." }
     }
     "ytmusic" {
         $url = if ($Arg -match '^https?://') { $Arg -replace '://(www\.)?youtube\.com', '://music.youtube.com' } else {
@@ -319,5 +343,5 @@ switch ($Action.ToLower()) {
         [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
         $out = Join-Path $Root "data\screen.jpg"; $bmp.Save($out, [Drawing.Imaging.ImageFormat]::Jpeg); $out
     }
-    default { "Actions: music, volume, open, close, apps, click, keys, whatsapp-me, find, screenshot, youtube, youtube-link, ytmusic, pc-status, clipboard, copy, type, modes, mode" }
+    default { "Actions: music, volume, open, close, apps, click, keys, whatsapp-me, house, find, screenshot, youtube, youtube-link, ytmusic, pc-status, clipboard, copy, type, modes, mode" }
 }

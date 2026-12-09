@@ -61,7 +61,7 @@ def gateway_up() -> bool:
         return False
 
 
-def to_light(why: str = GAME) -> None:
+def to_light(why: str = GAME, tell: bool = False) -> None:
     """Close OpenClaw and answer from one `claude` that RESUMES OpenClaw's own conversation:
     the same thread, the same memory, just a lighter house."""
     big = settings.load().get("agent_openclaw")
@@ -82,6 +82,8 @@ def to_light(why: str = GAME) -> None:
         _gateway_procs()
         print(time.strftime("%H:%M:%S"), "house: moved to the light house, conversation", sid)
     threading.Thread(target=brain._warm_cli, daemon=True).start()
+    if tell:
+        _tell("Ya estoy en la casa liviana, señor.", "I'm in the light house now, sir.")
 
 
 def to_big() -> None:
@@ -142,18 +144,21 @@ def follow_mode(mode: dict) -> None:
 
 
 _CLAW = r"open\s*-?\s*(?:claw|clau|clou|clow|clo\b|crow|claude)\w*"  # and how the ears mishear it
-_GO = (r"\b(?:m[uú]d|mov|muev|move|p[aá]s[aáeé]|cambi|volv|vuelv|vete|and[aá]\b|anda\b|ir\b|ve\b|us[aáeé]|[aá]br|activ|"
-       r"pr[eé]nd|enc(?:end|iend|i[eé]nd)|con[eé]ct|go\b|switch|use\b|start)\w*")
-_LEAVE = r"\b(?:cerr|cierr|ci[eé]rr|apag|ap[aá]g|sal\b|sal[ií]|deja|close|stop|quit|leave|turn off)\w*"
+# typed fast, so typos too: "vole" (volvé), "andate", "regresá", "pasate", "anda"
+_GO = (r"\b(?:m[uú]d|mov|muev|move|p[aá]s[aáeé]|cambi|vol[vbe]|vuel|vete|and[aá]|anda|ir\b|ve\b|us[aáeé]|[aá]br|activ|"
+       r"pr[eé]nd|enc(?:end|iend|i[eé]nd)|con[eé]ct|regres|torn|go\b|switch|use\b|start|back\b)\w*")
+_LEAVE = r"\b(?:cerr|cierr|ci[eé]rr|apag|ap[aá]g|sal\b|sal[ií]|dej[aá]|close|stop|quit|leave|turn off)\w*"
+_LIGHT = r"\bcas\w*\s+(?:livian|ligera|liger|chica)\w*|\blivian\w*|light\s*house"
 
 
 def wanted(text: str) -> str | None:
     """"big" / "light" if the text asks him to change houses, else None."""
     t = text.lower().strip(" ¿?¡!.,")
     t = re.sub(r"^(?:oye |hey )?jarvis\W+", "", t)
+    t = re.split(r"[,.;:!¡]\s*(?=\S)", t)[-1] if len(t.split()) > 6 else t  # "sisi es que te cambié el modelo, mudate a la casa liviana"
     if len(t.split()) > 12 or re.match(r"(?:no|qu[eé]|c[oó]mo|por qu[eé]|cu[aá]ndo|d[oó]nde|est[aá]|hay|sigue|what|how|why|when|is|are|don'?t)\b", t):
         return None
-    big, light = re.search(_CLAW + r"|casa grande|big house", t), re.search(r"casa (?:liviana|ligera|chica)|light house", t)
+    big, light = re.search(_CLAW + r"|casa grande|big house", t), re.search(_LIGHT, t)
     rest = re.sub(_CLAW, " ", t)  # "open" in its own name isn't a verb
     if light:
         return "light" if re.search(_GO, rest) else None
@@ -187,9 +192,12 @@ if __name__ == "__main__":
     for t in ("Mudate a OpenClaw", "Jarvis, múdate a Open Claw.", "quiero que te mudes a openclaw", "pasate a open cloud", "volvé a la casa grande",
               "Usa OpenClaw", "switch to OpenClaw", "andá a openclaw por favor", "Muda a Open Claude"):
         assert wanted(t) == "big", t
-    for t in ("volvé a la casa liviana", "Vuelve a la casa ligera", "cerrá OpenClaw", "apaga open claw", "go back to the light house"):
+    for t in ("volvé a la casa liviana", "Vuelve a la casa ligera", "cerrá OpenClaw", "apaga open claw", "go back to the light house",
+              "vole a la casa liviana", "sisis esque te acabo de cambiar de modelo,muda a la cas liviana", "andate a la casa liviana",
+              "regresá a la casa liviana", "pasate a la liviana", "dejá openclaw"):
         assert wanted(t) == "light", t
     for t in ("qué es OpenClaw", "OpenClaw", "Open Claw.", "no te mudes a openclaw", "¿Cómo uso OpenClaw?", "abrí Discord", "poné el modo trabajo",
-              "pasame la captura", "abre Claude", "está prendido openclaw"):
+              "pasame la captura", "abre Claude", "está prendido openclaw", "¿estás en la casa liviana?", "la casa liviana es más rápida",
+              "qué modelo usa la casa liviana", "una chica me dijo algo"):
         assert wanted(t) is None, (t, wanted(t))
     print("house ok")
