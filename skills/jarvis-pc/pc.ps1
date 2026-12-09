@@ -15,6 +15,8 @@
 #   screenshot                                  (saves data\screen.jpg for your image tool)
 #   pc-status / clipboard / copy <text> / type <text>
 #   modes / mode <id>                           (your modes, from data\modes.json)
+#   holo <thing, in English>                    (a real 3D model from Sketchfab as a hologram in the panel's Holo view)
+#   holo-file <scene.js> [title]                (a 3D scene you wrote yourself, shown the same way)
 param([Parameter(Mandatory = $true)][string]$Action, [string]$Arg = "", [string]$Steps = "")
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8   # song titles and file names with accents arrive intact
@@ -39,14 +41,14 @@ function MediaState($s) {
     "$app ${st}: $($p.Artist) - $($p.Title)"
 }
 
-function Orb([string]$path, $body) {
+function Orb([string]$path, $body, [int]$wait = 40) {
     # asks the orb's panel (127.0.0.1:18790) for something; $null if the orb isn't running
     $keyFile = Join-Path $Root "data\panel.key"
     if (-not (Test-Path $keyFile)) { return $null }
     try {
         $json = [Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Compress))
         Invoke-RestMethod "http://127.0.0.1:18790$path" -Method Post -ContentType "application/json; charset=utf-8" -Body $json `
-            -Headers @{ "X-Jarvis-Key" = (Get-Content $keyFile -Raw).Trim() } -TimeoutSec 40
+            -Headers @{ "X-Jarvis-Key" = (Get-Content $keyFile -Raw).Trim() } -TimeoutSec $wait
     } catch { $null }
 }
 
@@ -334,6 +336,21 @@ switch ($Action.ToLower()) {
         while (-not $r.EOF) { $any = $true; ([uri]$r.Fields.Item(0).Value).LocalPath; $r.MoveNext() }
         if (-not $any) { "Nothing in the Windows index for '$Arg'. Code folders are often not indexed: try Get-ChildItem <folder> -Recurse -Depth 4 -Filter '*$Arg*'" }
     }
+    "holo" {
+        # a real model (Sketchfab) as a hologram in the panel's Holo view; the answer says if the view really showed it
+        if (-not $Arg) { "Usage: holo <thing in English, e.g. 'toyota corolla 2020'>"; break }
+        $q = (@($Arg, $Steps) | ? { $_ }) -join " "
+        $r = Orb "/api/holo" @{ query = $q } 180
+        if (-not $r) { "NOT shown: the orb isn't answering (is JARVIS running?)."; break }
+        $r.said
+    }
+    "holo-file" {
+        # your own 3D scene: a .js module with export default function build(THREE, kit) { ...; return group; }
+        if (-not $Arg -or -not (Test-Path $Arg)) { "Usage: holo-file <path to your .js scene> [title]"; break }
+        $r = Orb "/api/holo" @{ file = (Resolve-Path $Arg).Path; title = $Steps } 60
+        if (-not $r) { "NOT shown: the orb isn't answering (is JARVIS running?)."; break }
+        $r.said
+    }
     "screenshot" {
         Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();' -Name D -Namespace FrjPc
         [FrjPc.D]::SetProcessDPIAware() | Out-Null
@@ -343,5 +360,5 @@ switch ($Action.ToLower()) {
         [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)
         $out = Join-Path $Root "data\screen.jpg"; $bmp.Save($out, [Drawing.Imaging.ImageFormat]::Jpeg); $out
     }
-    default { "Actions: music, volume, open, close, apps, click, keys, whatsapp-me, house, find, screenshot, youtube, youtube-link, ytmusic, pc-status, clipboard, copy, type, modes, mode" }
+    default { "Actions: music, volume, open, close, apps, click, keys, whatsapp-me, house, find, screenshot, youtube, youtube-link, ytmusic, pc-status, clipboard, copy, type, modes, mode, holo, holo-file" }
 }

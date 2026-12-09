@@ -27,7 +27,7 @@ It gives them a desktop orb, a voice and a control panel that talk **to you**. Y
    Then offer the extras in the same message: **Parakeet** (ears ~10x faster, +670 MB) and **open mic** (answers orders without his name;
    what's said near the PC and may be for him goes to the model). Off by default. And: language (English or Spanish), and whether it starts with Windows.
 4. Tell the user what's going to happen, in one short message: Python 3.12 and ~2 GB of speech models
-   get installed, 4 skills are added to you, and a JARVIS shortcut goes on their desktop.
+   get installed, 5 skills are added to you, and a JARVIS shortcut goes on their desktop.
 5. Run the installer with what they answered. `-Yes` also turns on your local chat API and, for a separate JARVIS, adds the second agent
    to your OpenClaw: **say so in that same message and only go on with their yes.** The first run downloads ~2 GB and can take 10-30 minutes:
    run it in the background (or with a timeout of at least 45 minutes) and don't start it twice.
@@ -41,7 +41,7 @@ It gives them a desktop orb, a voice and a control panel that talk **to you**. Y
    - Hermes: it turns on the API server in its `.env` (`%LOCALAPPDATA%\hermes` on native Windows, or `~/.hermes`) (`API_SERVER_ENABLED=true` plus a random
      `API_SERVER_KEY`, which Hermes requires even on localhost; 127.0.0.1:8642). It needs a gateway restart (step 7).
 6. Reload your skills (or start a new session) so you see `jarvis-pc`, `jarvis-modes`, `jarvis-personalize`
-   and `jarvis-reminders` (OpenClaw: `<workspace>/skills/`; Hermes: `<its folder>/skills/jarvis/`).
+   `jarvis-reminders` and `jarvis-holo` (OpenClaw: `<workspace>/skills/`; Hermes: `<its folder>/skills/jarvis/`).
 7. Check that the orb can reach the brain: `.venv\Scripts\python.exe -m jarvis --check-agent` (from the repo folder; the installer already does it
    at the end). If it doesn't answer, the gateway needs a restart: **that cuts you off**, so tell your user first and ask them to do it
    (OpenClaw: `openclaw gateway restart`; Hermes: close your chat, `hermes gateway stop`, then `hermes gateway run` in a window that stays open). Don't tell them it's ready until it says it answers.
