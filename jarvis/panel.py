@@ -455,9 +455,13 @@ _HOLO = re.compile(r"holo?gram|\bholos?\b|proyecci[oó]n|(?:modelo|dibujo|gr[aá
                    # "hacé el modelo del DeLorean", "modelame un Ferrari", "build a model of a Ferrari" (not "a business model")
                    r"\b(?:hac[eé]|haceme|hazme|haz|cre[aá]|cr[eé]ame|arm[aá]|armame|mostr[aá]me|muestra(?:me)?|make|build|show me)\s+(?:me\s+)?"
                    r"(?:un|una|el|la|a|the)?\s*(?:modelo|model)\s+(?:de[l]?|of)\s+(?!(?:negocio|negocios|datos|lenguaje|ia|ai|business|data|language)\b)|"
-                   r"\bmodel[aá](?:me)?\s+(?:un|una|el|la)\b", re.I)
+                   r"\bmodel[aá](?:me)?\s+(?:un|una|el|la)\b|"
+                   # "dame tres gráficos de...", "haceme un gráfico de barras": charts go to the Holo view, never a web page
+                   r"\b(?:dame|haceme|hazme|hac[eé]|hacer|hacerme|arm[aá](?:me)?|mostr[aá](?:me)?|muestra(?:me)?|dibuj[aá](?:me)?|"
+                   r"quiero|make|draw|show|give)\s+(?:me\s+)?(?:\w+\s+){0,2}(?:gr[aá]fic[oa]s?|charts?|graphs?)\b", re.I)
 # what to look for: the request without "Jarvis, haceme un holograma de un ..." around it
 _HOLO_WORDS = re.compile(r"\b(?:jarvis|por favor|please|s[eé]ñor|sir|hac[eé]|haceme|hazme|haz|cre[aá]|cr[eé]ame|arm[aá]|armame|"
+                         r"hacelo|hazlo|hac[eé] eso|mostralo|mu[eé]stralo|ponelo|p[oó]nlo|pasalo|p[aá]salo|armalo|[aá]rmalo|eso|esto|mismo|it|that|this|same|do|"
                          r"mostr[aá](?:me)?|muestra(?:me)?|pas[aá](?:me)?|p[aá]s[ae]me|tra[eé](?:me)?|tr[aá]eme|dame|ense[nñ][aá]me|pon[eé]|ponme|poneme|quiero|quisiera|ver|make|build|show|"
                          r"me|give|create|model[aá](?:me)?|can you|could you|pod[eé]s|puedes|"
                          r"holo?gramas?|holograms?|holos?|armaduras?|trajes?|figuras?|versi[oó]n|proyecci[oó]n|modelos?|models?|dibujos?|drawings?|gr[aá]ficos?|charts?|maquetas?|renders?|"
@@ -467,7 +471,7 @@ _HOLO_WORDS = re.compile(r"\b(?:jarvis|por favor|please|s[eé]ñor|sir|hac[eé]|
 
 # "superrr, ahora...", "dale, y ahora...": said around the request, not part of what to show
 _CHATTER = re.compile(r"\b(?:su+pe+r+|genial|bien|bueno|buen[ií]simo|dale|ok(?:ey|ay)?|perfecto|excelente|incre[ií]ble|wow|"
-                      r"gracias|ahora|ya|y|tambi[eé]n|otra vez|great|cool|nice|awesome|thanks|now|and|also|again|"
+                      r"gracias|ahora|ya|y|tambi[eé]n|otra vez|de nuevo|nuevo|nuevamente|great|cool|nice|awesome|thanks|now|and|also|again|"
                       r"ahi|ah[ií]|aca|ac[aá]|here|there)\b", re.I)
 # "un holo sorpresa", "de tu elección", "el que quieras": JARVIS picks
 _SURPRISE = re.compile(r"sorpresa|sorprend|(?:tu|su) elecci[oó]n|\beleg[ií]\b|\belige\b|\bescog|\bdecid[ií]\b|\bque (?:vos |t[uú] |usted )?quier(?:as|a|es)\b|"
@@ -490,7 +494,8 @@ def holo_subject(text: str) -> str:
         after, before = clean[m[-1].end():], clean[:m[0].start()]
         clean = after if _CHATTER.sub(" ", _HOLO_WORDS.sub(" ", after)).strip() else before
     rest = " ".join(_CHATTER.sub(" ", _HOLO_WORDS.sub(" ", clean)).split())
-    return re.sub(r"\s+(?:en|in|como|as)$", "", rest, flags=re.I)[:80]  # "el Audi en holograma" -> "Audi"
+    rest = re.sub(r"^(?:(?:en|in|como|as)\b\s*)+|(?:\s*\b(?:en|in|como|as))+$", "", rest, flags=re.I)
+    return rest[:80]  # "el Audi en holograma" -> "Audi"
 
 
 def holo_surprise(text: str) -> bool:
@@ -598,7 +603,8 @@ def _draw_chart(title: str, items: list, unit: str, which: list[str], es: bool, 
     return f"There you go, sir: {title + ', as ' if t else ''}{' and '.join(names[k][1] for k in which)} chart{'s' if len(which) > 1 else ''}."
 
 
-def holo_chart(text: str, es: bool, say_es: bool | None = None, tell: Callable[[str, str], None] | None = None) -> str:
+def holo_chart(text: str, es: bool, say_es: bool | None = None, tell: Callable[[str, str], None] | None = None,
+               prefer_last: bool = False) -> str:
     """'hacé un gráfico de barras y uno circular en el holo' -> the numbers he gave, or the ones in JARVIS's last answer,
     drawn by a fixed scene (jarvis/holochart.py), 0 tokens. 'gráficos de las empresas que más valen' with no numbers
     around -> ONE small no-tools question for the data (~3.5k tokens), then drawn the same way. The agent used to write
@@ -610,7 +616,7 @@ def holo_chart(text: str, es: bool, say_es: bool | None = None, tell: Callable[[
     if items:
         return _draw_chart("Gráfico" if es else "Chart", items, unit, which, es, zero, "he gave")
     about = holochart.topic(text)
-    if not about and brain.last["answer"]:  # "un gráfico de eso": the list JARVIS just gave
+    if (prefer_last or not about) and brain.last["answer"]:  # "un gráfico de eso": the list JARVIS just gave
         items, unit = holochart.parse(brain.last["answer"])
         if items:
             return _draw_chart(holochart.title_of(brain.last["user"]), items, unit, which, es, zero, "from your last answer")
@@ -657,7 +663,7 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
     tell = done or announce["done"] or (lambda _s, _f: None)
     say_es = es and not settings.load().get("speak_english")  # what is said out loud goes in the voice's language
     offer = _holo_offer.get("text") if time.time() - _holo_offer.get("at", 0) < 120 else None
-    if offer and (_YES.match(text) or _BUILD_IT.search(text)) and not _holo_bg["busy"]:  # "sí, modelalo"
+    if offer and (_YES.match(text) or (_BUILD_IT.search(text) and len(text.split()) <= 4)) and not _holo_bg["busy"]:  # "sí, modelalo"
         _holo_offer.clear()
         _holo_bg["busy"] = True
         _in_thread(lambda: _holo_agent(offer, f"Sketchfab had no real model of it. ", es, say_es, tell))
@@ -674,7 +680,16 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
     picks = [p for p in random.sample(HOLO_SURPRISES, len(HOLO_SURPRISES)) if p[1].lower() not in shown][:4] if surprise else []
     if surprise and not picks:
         picks = random.sample(HOLO_SURPRISES, 4)
-    if re.search(r"gr[aá]fic|chart|graph|diagram|datos|\bdata\b|estad[ií]st|ventas|gastos|sales|barras|circular|torta", text, re.I):
+    request = text  # what the worker gets if he says "sí, modelalo"
+    charty = r"gr[aá]fic|chart|graph|diagram|datos|\bdata\b|estad[ií]st|ventas|gastos|sales|barras|circular|torta"
+    if not what and not surprise and not re.search(charty, text, re.I) and brain.last["user"]:
+        prev = brain.last["user"]  # "hacelo en un holo", "eso en holograma": what we were just talking about
+        if re.search(charty, prev, re.I) or holochart.parse(brain.last["answer"])[0]:
+            return holo_chart(prev, es, say_es, tell, prefer_last=True)
+        what = holo_subject(prev) if _HOLO.search(prev) else ""
+        name = what.title() if what.islower() else what
+        request = prev
+    if re.search(charty, text, re.I):
         return holo_chart(text, es, say_es, tell)  # drawn here from the conversation's numbers: no agent, no tokens
     if not what and not surprise:
         return "¿De qué lo quiere, señor?" if es else "Of what, sir?"
@@ -710,7 +725,7 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
                 brain.note(f"{why} '{entry.get('title')}' (a real Sketchfab model{', by ' + entry['credit'] if entry.get('credit') else ''}) "
                            "in the Holo view. If he asks why, it's your pick: say so naturally (well-known, looks great in 3D)")
             elif not surprise:  # (a surprise that found nothing isn't worth tokens: he just hears so)
-                _holo_offer.update(text=text, at=time.time())
+                _holo_offer.update(text=request, at=time.time())
             with lock:
                 late, first["found"] = first["answered"], bool(entry)
             decided.set()
