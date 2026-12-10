@@ -279,6 +279,7 @@ you visit can press them.
 | `microphone` / `output` | Windows default | part of the device name (`python -m jarvis --mics` picks the best mic) |
 | `hotkey` | `ctrl+shift+j` | e.g. `ctrl+shift+f9`, `pause` |
 | `interruptible` | `true` | set `false` if you use speakers instead of headphones |
+| `understand_unsure` | `true` | a short phrase that sounds like a PC shortcut (a mode, an app, fans, lights, temperatures) but matches no rule gets ONE small question that rewords it ("poneme lo de trabajar" → "modo trabajo"); it never adds a number or a name you didn't say. `false` = straight to your agent |
 | `whatsapp_contacts` | `[]` | names JARVIS may message by voice (your agent knows their numbers); always asks first |
 | `whatsapp_me` | `""` | your own number (`"+591..."`): "send me … on WhatsApp" goes to your chat with yourself through OpenClaw (`pc.ps1 whatsapp-me`), no confirmation; anyone else still asks |
 | `alerts` / `welcome_back` | `true` | PC alerts out loud / "welcome back" after 10 min away |

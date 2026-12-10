@@ -1287,10 +1287,8 @@ def start(orb: Callable[[], dict]) -> str | None:
                         gateway().call("sessions.reset", {"key": settings.load()["agent"]["session"]})
                         _cache.pop("chat", None)
                         return self._json({"ok": True, "error": None})
-                    from .house import move_reply
-                    from . import hardware
-                    reply = (move_reply(text, lang) or mode_reply(text, lang) or holo_reply(text, lang) or hardware.reply(text, lang)
-                             or show_reply(text, lang, lambda _s: None)) if text else None
+                    from .intent import local_reply  # the same shortcuts as by voice (jarvis/intent.py)
+                    reply = local_reply(text, lang, done=announce.get("done")) if text else None
                     error = reply if reply else (send_chat(text) if text else "Empty message.")  # the reply shows as a toast
                 elif path == "/api/control":
                     error = control(str(data.get("action", "")), str(data.get("value", "")))
