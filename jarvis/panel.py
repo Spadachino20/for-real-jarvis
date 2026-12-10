@@ -634,6 +634,9 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
             if entry:  # the view picks it up in ~1 s: he's told now, while it loads, not after it confirms
                 open_holo()
                 holo.spent(before, {"input": 0, "output": 0, "total": 0})
+                why = ("he asked for a surprise hologram of your choice, so you picked" if surprise else "he asked for a hologram, so you showed")
+                brain.note(f"{why} '{entry.get('title')}' (a real Sketchfab model{', by ' + entry['credit'] if entry.get('credit') else ''}) "
+                           "in the Holo view. If he asks why, it's your pick: say so naturally (well-known, looks great in 3D)")
             elif not surprise:  # (a surprise that found nothing isn't worth tokens: he just hears so)
                 _holo_offer.update(text=text, at=time.time())
             with lock:
