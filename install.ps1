@@ -96,7 +96,12 @@ if (Test-Path $venvPy) { Quiet { & $venvPy -c "1" }; $haveVenv = $LASTEXITCODE -
 if ($haveVenv) { Say "Using the existing .venv." }
 else {
     $py = $null
-    foreach ($cand in @(@("py", "-3.12"), @("python"))) {
+    $cands = @(@("py", "-3.12"), @("python"))
+    if (Get-Command uv -ErrorAction SilentlyContinue) {  # a Python 3.12 that uv installed: the py launcher doesn't list it
+        $uvPy = Quiet { uv python find 3.12 }
+        if ($LASTEXITCODE -eq 0 -and $uvPy -and (Test-Path $uvPy.Trim())) { $cands += ,@($uvPy.Trim()) }
+    }
+    foreach ($cand in $cands) {
         try {
             $rest = @($cand | select -Skip 1)
             $ver = Quiet { & $cand[0] $rest -c "import sys; print('%d.%d' % sys.version_info[:2])" }
