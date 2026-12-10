@@ -421,7 +421,7 @@ def where_reply(text: str, lang: str = "en") -> str | None:
 
 # ---------- background tasks: "look into X and let me know" ----------
 
-_BACKGROUND = re.compile(r"en segundo plano|avis[aá]me cuando (?:termines|est[eé]|lo tengas)|in the background|let me know when (?:you're|it's) done", re.I)
+_BACKGROUND = re.compile(r"segundo plano|de fondo|avis[aá]me cuando (?:termines|est[eé]|lo tengas)|in the background|let me know when (?:you're|it's) done", re.I)
 _bg = {"busy": False}
 
 
@@ -1147,7 +1147,7 @@ def status(orb: Callable[[], dict]) -> dict:
     return {"now": time.strftime("%H:%M:%S"), "agent": up, "kind": kind(), "orb": orb(),
             "main": _cached("main", 6, main_session) if up and kind() == "openclaw" else {},
             "timings": _cached("timings", 3, timings), "music": _cached("music", 8, music),
-            "pc": _cached("pc", 20, pc), "temps": _cached("temps", 5, _temps), "crashes": _cached("crashes", 300, crashes),
+            "pc": _cached("pc", 20, pc), "temps": _cached("temps", 5, _temps), "crashes": _cached("crashes", 300, crashes), "tokens": _cached("tokens", 30, brain.tokens_today),
             "modes": modes(), "mode": _mode, "chat": _chat, "show": {"id": _show["id"]}, "look": look(),
             "holo": {"id": _cached("holo", 1, holo.current_id)}}
 

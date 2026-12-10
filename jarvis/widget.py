@@ -6,6 +6,7 @@ tkinter ships with Python: zero dependencies.
 from __future__ import annotations
 
 import math
+import sys
 import time
 import queue
 import tkinter as tk
@@ -13,8 +14,8 @@ from functools import lru_cache
 from typing import Callable
 
 BG, TRANSPARENT = "#0b1220", "#010203"
-COLORS = {"idle": "#38e1ff", "listening": "#38e1ff", "thinking": "#ffb347",
-          "speaking": "#ff8a1f", "loading": "#6b7280", "mic off": "#7f1d1d"}
+COLORS = {"idle": "#38e1ff", "listening": "#38e1ff", "thinking": "#ff9a1f", "speaking": "#38e1ff",
+          "working": "#38e1ff", "loading": "#6b7280", "mic off": "#7f1d1d"}  # working = a background task is running
 from .settings import DATA, identity
 SCREEN = DATA / "screen.jpg"  # written on every "look at my screen"
 SIZE = 128  # canvas; with the voice the rings open up to ~63 px of radius
@@ -40,8 +41,9 @@ def _mix(color: str, other: str, amount: float) -> str:
 
 
 def palette(accent: str) -> dict:
-    """State colors from your agent's color (data/identity.json): at rest and listening the color itself, speaking orange."""
-    return COLORS | {"idle": accent, "listening": _mix(accent, "#ffffff", 0.25), "thinking": _mix(accent, "#ffffff", 0.45)}
+    """Your agent's color (data/identity.json) for everything but thinking, which is orange. The states differ in how
+    they move: listening follows the mic, speaking is whiter and follows the voice, working breathes slowly."""
+    return COLORS | {"idle": accent, "listening": accent, "speaking": _mix(accent, "#ffffff", 0.5), "working": accent}
 
 
 def _rgb(color: str) -> tuple[int, int, int]:
@@ -329,8 +331,15 @@ class Orb:
 
     def _animate(self) -> None:
         """Drawn with PIL at 2x and scaled down: smooth rings and a glowing core (tk's canvas can't antialias)."""
-        color = self.colors.get(self.state, self.colors["idle"])
-        wait = 40 if self.state in ("listening", "speaking", "thinking") else 80  # at rest it turns slowly: 12 fps
+        bg = sys.modules.get(__package__ + ".panel")  # at rest but a background task (or hologram) is running -> "working"
+        if time.time() - getattr(self, "_sub_at", 0) > 3:  # agents he launched himself: a file glob, so every 3 s, not every frame
+            br = sys.modules.get(__package__ + ".brain")
+            self._sub_at, self._sub = time.time(), bool(br and br.subagents_busy())
+        state = "working" if self.state == "idle" and (self._sub or bg and (bg._bg["busy"] or bg._holo_bg["busy"])) else self.state
+        color = self.colors.get(state, self.colors["idle"])
+        if state == "working":  # background task: the color breathes from dim to bright, one breath every ~2.5 s
+            color = _mix(color, "#0b1220", 0.45 * (0.5 + 0.5 * math.sin(self.phase * 0.85)))
+        wait = 40 if state in ("listening", "speaking", "thinking", "working") else 80  # at rest it turns slowly: 12 fps
         self.phase += 0.12 * wait / 40
         try:  # "I'm looking at your screen": two bright white flashes for 1.5 s after every capture
             looked = time.time() - SCREEN.stat().st_mtime
@@ -338,12 +347,13 @@ class Orb:
             looked = 99
         if looked < 1.5:
             color = _mix(color, "#ffffff", 0.5 + 0.5 * abs(math.sin(looked * math.pi * 2.6)))
-        alive = self.state in ("listening", "speaking", "thinking")
-        source = {"listening": "mic", "speaking": "voice"}.get(self.state)
+        alive = state in ("listening", "speaking", "thinking", "working")
+        source = {"listening": "mic", "speaking": "voice"}.get(state)
         now = self.level(source) if self.level and source else 0.0
         self.smooth += (now - self.smooth) * 0.12  # eases both ways: no twitching with every syllable
         flash = abs(math.sin(looked * math.pi * 2.6)) if looked < 1.5 else 0
-        level = min(1.0, self.smooth + flash + (0.25 * (0.5 + 0.5 * math.sin(self.phase * 3)) if self.state == "thinking" else 0))
+        level = min(1.0, self.smooth + flash + (0.25 * (0.5 + 0.5 * math.sin(self.phase * 3)) if state == "thinking" else
+                    0.3 * (0.5 + 0.5 * math.sin(self.phase * 0.85)) if state == "working" else 0))
         _layered(self.hwnd, _frame(color, self.letter, self.phase, level, alive), self.canvas.winfo_rootx(), self.canvas.winfo_rooty())
         self.root.after(40 if looked < 1.5 else wait, self._animate)
 
