@@ -64,7 +64,7 @@ import * as THREE from "three";
 import * as KIT from "/static/holo-kit.js";
 const { OrbitControls, GLTFLoader, DRACOLoader, MeshoptDecoder } = THREE;
 
-const KEY = "__KEY__", ES = document.documentElement.lang === "es";
+const KEY = "__KEY__", BOOT = "__BOOT__", ES = document.documentElement.lang === "es";
 const T = ES ? {spin: "Girar", xray: "Rayos X", reset: "Centrar", list: "Galería", hint: "Arrastrá para girar · rueda para acercar · clic derecho para mover · doble clic para centrar",
                empty: "Pedile un holograma a JARVIS: «mostrame un holograma de un Toyota Corolla».", loading: "Materializando…", error: "No se pudo mostrar",
                by: "por", built: "Construido por JARVIS", tris: "triángulos", size: "tamaño", tokens: "tokens de ese pedido", none: "Todavía no hay hologramas."}
@@ -249,7 +249,8 @@ async function show(item, tell) {
   }
 }
 function post(body) {
-  fetch("/api/holo", {method: "POST", headers: {"Content-Type": "application/json", "X-Jarvis-Key": KEY}, body: JSON.stringify(body)}).catch(() => {});
+  fetch("/api/holo", {method: "POST", headers: {"Content-Type": "application/json", "X-Jarvis-Key": KEY}, body: JSON.stringify(body)})
+    .then((r) => { if (r.status === 403) location.reload(); }).catch(() => {});  // the orb restarted: this page's key is old
 }
 function drawList() {
   $("gallery").innerHTML = list.length ? list.map((i) => `<button data-n="${i.n}" class="${i.n === showing ? "on" : ""}">${esc(i.title)}<small>${esc(i.time)} · ${i.kind === "model" ? "Sketchfab" : "JARVIS"}</small></button>`).join("")
@@ -259,6 +260,7 @@ $("gallery").addEventListener("click", (e) => { const b = e.target.closest("butt
 async function poll() {
   try {
     const d = await (await fetch("/api/holo", {cache: "no-store"})).json();
+    if (d.boot && BOOT !== "__" + "BOOT__" && d.boot !== BOOT) { location.reload(); return; }  // the orb restarted: get the new key
     list = d.list || [];
     if (d.snapping && d.snap !== snapSeen) { snapSeen = d.snap; setTimeout(snapViews, holo && d.id === seen ? 300 : 4000); }  // asked for pictures
     if (d.id !== seen) {  // something new: the newest is what was just asked for
