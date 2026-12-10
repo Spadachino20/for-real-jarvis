@@ -25,6 +25,7 @@ LOG = settings.DATA / "jarvis.log"
 PC_PS1 = settings.ROOT / "skills" / "jarvis-pc" / "pc.ps1"
 HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 KEY = secrets.token_urlsafe(24)  # one per orb start
+BOOT = secrets.token_hex(4)  # not secret: lets an open Holo view see the orb restarted (its KEY is stale) and reload
 HERE = Path(__file__).parent
 
 # What the panel's buttons ask your agent to do. The skills (skills/) teach the agent how.
@@ -574,7 +575,7 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
         _in_thread(lambda: _holo_agent(text, "", es, say_es, tell))
         return "Lo armo y le aviso, señor." if es else "Building it now, sir. I'll let you know."
     _holo_bg["busy"] = True
-    ready = (lambda es_: f"Listo, señor: {name} en el holograma." if es_ else f"There you go, sir: {name}, on the hologram.")
+    ready = (lambda es_: f"Listo, señor: {name}." if es_ else f"There you go, sir: {name}.")
     nothing = (lambda es_: f"No encontré un modelo real de {name}, señor. ¿Lo modelo yo? Gasta bastantes tokens." if es_
                else f"I found no real model of {name}, sir. Shall I build one? It takes quite a few tokens.")
     first: dict = {"answered": False, "found": None}
@@ -583,24 +584,32 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
     def work() -> None:
         try:
             before = holo.newest()
+            got: dict = {}
             for q in holo_queries(what):  # real model: no agent, no tokens
-                got = holo.post({"query": q, "strict": True}, open_holo, lang)
-                if got.get("ok") or got.get("error") == "no token":
+                got = holo.find(q, strict=True)
+                if got.get("entry") or got.get("error") == "NO_TOKEN":
                     break
-            found = bool(got.get("ok"))
-            if found:
+            entry = got.get("entry")
+            if entry:  # the view picks it up in ~1 s: he's told now, while it loads, not after it confirms
+                open_holo()
                 holo.spent(before, {"input": 0, "output": 0, "total": 0})
             else:
                 _holo_offer.update(text=text, at=time.time())
             with lock:
-                late, first["found"] = first["answered"], found
+                late, first["found"] = first["answered"], bool(entry)
             decided.set()
+            credit = (f" ({entry['credit']}, {entry['license']}, Sketchfab)" if entry and entry.get("credit") else "")
             if late:  # he was told "looking for it": now say how it went
-                if found:
-                    tell(ready(say_es), (got.get("said") or "") + "\n\n" + ("Tokens: 0 (modelo real de Sketchfab, sin usar al agente)."
-                                                                          if es else "Tokens: 0 (a real Sketchfab model, no agent needed)."))
+                if entry:
+                    tell(ready(say_es), f"{entry['title']}{credit}\n\n" + ("Tokens: 0 (modelo real de Sketchfab, sin usar al agente)."
+                                                                         if es else "Tokens: 0 (a real Sketchfab model, no agent needed)."))
                 else:
                     tell(nothing(say_es), nothing(es))
+            if entry:  # the view says if it couldn't show it after all (then the next try picks another model)
+                seen = holo._wait(entry["n"], 40)
+                if seen is not None and not seen.get("ok"):
+                    tell("No pude mostrarlo, señor; pídamelo de nuevo." if say_es else "I couldn't show it, sir; ask me again.",
+                         f"{entry['title']}: {seen.get('error')}")
         except Exception as e:  # noqa: BLE001
             decided.set()
             tell(("No pude buscarlo: " if say_es else "I couldn't look it up: ") + type(e).__name__, str(e)[:300])
@@ -992,7 +1001,7 @@ def start(orb: Callable[[], dict]) -> str | None:
                 return self._send(200, file.read_bytes().replace(b"</body>", skin + b"</body>", 1), "text/html; charset=utf-8", frame="SAMEORIGIN")
             if path == "/holo":  # the Holo view (holograms you turn with the mouse), alone or inside the panel's Holo tab
                 ident = settings.identity()
-                html = (HERE / "static" / "holo.html").read_text(encoding="utf-8").replace("__KEY__", KEY).replace("__LANG__", settings.load()["language"])
+                html = (HERE / "static" / "holo.html").read_text(encoding="utf-8").replace("__KEY__", KEY).replace("__BOOT__", BOOT).replace("__LANG__", settings.load()["language"])
                 for k in ("name", "short", "color"):
                     html = html.replace(f"__{k.upper()}__", ident[k])
                 return self._send(200, html.encode(), "text/html; charset=utf-8", frame="SAMEORIGIN")
@@ -1003,7 +1012,7 @@ def start(orb: Callable[[], dict]) -> str | None:
                 got = holo.file(unquote(path[len("/holo/files/"):]))
                 return self._send(200, *got) if got else self._json({"error": "not found"}, 404)
             if path == "/api/holo":
-                return self._json(holo.state())
+                return self._json({**holo.state(), "boot": BOOT})
             if path == "/api/orblog":
                 return self._json(orb_log()[::-1])
             if path == "/api/status":
