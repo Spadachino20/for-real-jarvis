@@ -98,7 +98,7 @@ else {
     $py = $null
     $cands = @(@("py", "-3.12"), @("python"))
     if (Get-Command uv -ErrorAction SilentlyContinue) {  # a Python 3.12 that uv installed: the py launcher doesn't list it
-        $uvPy = Quiet { uv python find 3.12 }
+        $uvPy = Quiet { uv python find 3.12 --system }
         if ($LASTEXITCODE -eq 0 -and $uvPy -and (Test-Path $uvPy.Trim())) { $cands += ,@($uvPy.Trim()) }
     }
     foreach ($cand in $cands) {
