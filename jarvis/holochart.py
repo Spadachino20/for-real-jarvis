@@ -15,10 +15,50 @@ _UNITS = re.compile(r"^(?:mil millones|millones|mil|billones?|billion|million|th
                     r"puntos|votos|personas|habitantes|km|kg|toneladas|años|horas|veces)\b", re.I)
 
 
+_KINDS["line"] = re.compile(r"l[ií]neas?\b|\blines?\b|evoluci[oó]n|tendencia|trend", re.I)
+_COUNT = {"2": 2, "dos": 2, "two": 2, "ambos": 2, "both": 2, "3": 3, "tres": 3, "three": 3, "varios": 3, "several": 3}
+
+
 def kinds(text: str) -> list[str]:
-    """Which charts he asked for: "de barras y uno circular" -> both. Neither said -> bars."""
-    found = [k for k in ("bar", "pie") if _KINDS[k].search(text)]
+    """Which charts he asked for: "de barras y uno circular" -> both; "3 gráficos distintos" -> bars, pie and line.
+    Neither said -> bars."""
+    found = [k for k in ("bar", "pie", "line") if _KINDS[k].search(text)]
+    m = re.search(r"\b(2|dos|two|ambos|both|3|tres|three|varios|several)\s+(?:gr[aá]ficos?|charts?|tipos?|maneras|formas)", text, re.I)
+    want = _COUNT[m.group(1).lower()] if m else 0
+    for k in ("bar", "pie", "line"):
+        if len(found) < want and k not in found:
+            found.append(k)
     return found or ["bar"]
+
+
+_NOT_TOPIC = re.compile(r"\b(?:jarvis|hac[eé]|haceme|hacerme|hacer|podr[ií]as|hazme|haz|arm[aá]|armame|mostr[aá]me|muestra(?:me)?|dame|pas[aá]me|p[aá]seme|quiero|pod[eé]s|"
+                        r"puedes|un|una|unos|unas|uno|el|la|los|las|lo|de|del|en|con|que|y|o|a|al|para|sobre|por|mi|me|"
+                        r"\d+|dos|tres|varios|ambos|distintos?|diferentes?|gr[aá]ficos?|gr[aá]fica|charts?|graphs?|diagramas?|"
+                        r"barras?|circular(?:es)?|torta|pastel|l[ií]neas?|representen?|represente|muestren?|holo?gramas?|holos?|vista|"
+                        r"3\s?d|make|show|me|of|the|a|in|on|about|chart|bars?|pie|lines?|three|two|different|that|represent)\b", re.I)
+
+
+def topic(text: str) -> str:
+    """What the chart is about, if he said it: 'haceme 3 graficos distintos que representen las empresas que mas valen
+    en un holo' -> 'empresas mas valen'. Empty, or 'eso/esto/esos datos': the numbers already in the conversation."""
+    t = " ".join(_NOT_TOPIC.sub(" ", re.sub(r"[¿?¡!.,:;\"']", " ", text)).split())
+    return "" if re.fullmatch(r"(?:eso|esto|esos|estos|esas|estas|datos|numeros|números|this|that|those|these|data|numbers|\s)*", t, re.I) else t
+
+
+DATA_ASK = ("Give data for a chart about: «{q}». Use what you know (the latest figures you know; approximate is fine). "
+            "Answer ONLY with JSON, no other text: {{\"title\": \"short title in {lang}\", \"unit\": \"unit, e.g. billones USD\", "
+            "\"items\": [[\"name\", number], ...]}} with 5 to 10 items, biggest first.")
+
+
+def from_json(answer: str) -> tuple[list[tuple[str, float]], str, str]:
+    """The data answer -> (items, unit, title). Bad answer -> ([], "", "")."""
+    m = re.search(r"\{.*\}", answer or "", re.S)
+    try:
+        d = json.loads(m.group(0)) if m else {}
+        items = [(str(n)[:40], float(v)) for n, v in d.get("items") or [] if isinstance(v, (int, float))][:16]
+    except (ValueError, TypeError, AttributeError):
+        return [], "", ""
+    return (items, str(d.get("unit") or "")[:30], str(d.get("title") or "")[:70]) if len(items) >= 2 else ([], "", "")
 
 
 def _number(s: str) -> float | None:
@@ -127,6 +167,23 @@ export default function build(THREE, kit) {
     });
     parts.push([pie, 2 * r + 0.9]);
   }
+  if (D.kinds.includes("line")) {
+    const ln = new THREE.Group(), n = D.items.length, step = 0.34, H = 1.4, total = (n - 1) * step;
+    const pts = D.items.map(([, v], i) => new THREE.Vector3(-total / 2 + i * step, 0.05 + (v / max) * H, 0));
+    ln.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial()));
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0.1), n * 12, 0.012, 8), new THREE.MeshStandardMaterial());
+    ln.add(tube);
+    D.items.forEach(([name, v], i) => {
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), new THREE.MeshStandardMaterial()); dot.position.copy(pts[i]); ln.add(dot);
+      const val = kit.label(fmt(v), {size: 0.06}); val.position.set(pts[i].x, pts[i].y + 0.1, 0); ln.add(val);
+      const lab = kit.label(short(name), {size: 0.055}); lab.position.set(pts[i].x, -0.07 - (i % 2) * 0.08, 0.1); ln.add(lab);
+      const drop = [new THREE.Vector3(pts[i].x, 0, 0), new THREE.Vector3(pts[i].x, pts[i].y, 0)];
+      ln.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(drop), new THREE.LineBasicMaterial()));
+    });
+    const base = [new THREE.Vector3(-total / 2 - 0.1, 0, 0), new THREE.Vector3(total / 2 + 0.1, 0, 0)];
+    ln.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(base), new THREE.LineBasicMaterial()));
+    parts.push([ln, total + 0.4]);
+  }
   const width = parts.reduce((s, p) => s + p[1], 0) + 0.4 * (parts.length - 1);
   let x = -width / 2;
   for (const [obj, w] of parts) { obj.position.x = x + w / 2; g.add(obj); x += w + 0.4; }
@@ -162,6 +219,11 @@ Si se ajusta por inflación, el primer puesto es *Lo que el viento se llevó* (1
     assert parse("podes hacerme un grafico de barras y uno circular en la vista holo?")[0] == []
     assert parse("- Ventas: 1.234.567\n- Gastos: 800.000")[0] == [("Ventas", 1234567.0), ("Gastos", 800000.0)]
     assert kinds("un grafico de barras y uno circular") == ["bar", "pie"] and kinds("un gráfico") == ["bar"]
+    assert kinds("haceme 3 graficos distintos") == ["bar", "pie", "line"] and kinds("dos gráficos, uno de líneas") == ["line", "bar"]
+    assert topic("jarvis haceme 3 graficos distintos que representen las empresas que mas valen en un holo") == "empresas mas valen", topic("jarvis haceme 3 graficos distintos que representen las empresas que mas valen en un holo")
+    assert topic("podes hacerme un grafico de barras y uno circular en la vista holo") == "" and topic("haceme un gráfico de eso en el holo") == ""
+    assert from_json('Aquí: {"title": "Empresas", "unit": "billones USD", "items": [["Nvidia", 4.5], ["Apple", 3.9]]}') == ([("Nvidia", 4.5), ("Apple", 3.9)], "billones USD", "Empresas")
+    assert from_json("no sé") == ([], "", "")
     assert title_of("oye dime cuales son las peliculas mas taquilleras de la historia") == "Peliculas mas taquilleras de la historia"
     js = scene("T", [("a", 1), ("b", 2)], "", ["bar", "pie"])
     assert "export default function build" in js and '"items": [["a", 1], ["b", 2]]' in js

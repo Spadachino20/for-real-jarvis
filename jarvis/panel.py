@@ -576,18 +576,8 @@ def _holo_agent(text: str, tried: str, es: bool, say_es: bool, tell: Callable[[s
         _holo_bg["busy"] = False
 
 
-def holo_chart(text: str, es: bool) -> str:
-    """'hacé un gráfico de barras y uno circular en el holo' -> the numbers he gave, or the ones in JARVIS's last answer,
-    drawn by a fixed scene (jarvis/holochart.py). The agent used to write each chart: ~140k tokens, with made-up data."""
-    which = holochart.kinds(text)
-    items, unit = holochart.parse(text)
-    title = "Gráfico" if es else "Chart"
-    if not items and brain.last["answer"]:
-        items, unit = holochart.parse(brain.last["answer"])
-        title = holochart.title_of(brain.last["user"]) if items else title
-    if not items:
-        return ("¿Con qué números, señor? Dígamelos («enero 10, febrero 25...») o pídame primero la lista y después el gráfico."
-                if es else "With which numbers, sir? Tell me them, or ask me for the list first and then the chart.")
+def _draw_chart(title: str, items: list, unit: str, which: list[str], es: bool, tokens: dict, where: str) -> str:
+    """The chart scene, shown; the line to say."""
     before = holo.newest()
     path = holo.BASE / "charts" / f"chart-{int(time.time())}.js"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -596,15 +586,67 @@ def holo_chart(text: str, es: bool) -> str:
     if got.get("error"):
         return ("No pude armar el gráfico: " if es else "I couldn't build the chart: ") + got["error"]
     open_holo()
-    holo.spent(before, {"input": 0, "output": 0, "total": 0})
-    names = {"bar": ("de barras", "bar"), "pie": ("circular", "pie")}
-    brain.note(f"drew '{title}' as a hologram chart ({', '.join(names[k][1] for k in which)}) with these numbers from the "
-               f"conversation: {'; '.join(f'{n} {v:g}' for n, v in items)}{' ' + unit if unit else ''}. If he wants other numbers, tell him to say them")
-    generic = title in ("Gráfico", "Chart")
+    holo.spent(before, tokens)
+    names = {"bar": ("de barras", "bar"), "pie": ("circular", "pie"), "line": ("de líneas", "line")}
+    brain.note(f"drew '{title}' as hologram charts ({', '.join(names[k][1] for k in which)}) with these numbers {where}: "
+               f"{'; '.join(f'{n} {v:g}' for n, v in items)}{' ' + unit if unit else ''}. If he wants other numbers, he can say them")
+    t = title[:1].lower() + title[1:] if title not in ("Gráfico", "Chart") else ""
     if es:
-        kind = "de barras y circular" if len(which) == 2 else names[which[0]][0]
-        return f"Listo, señor: gráfico {kind} en el holograma." if generic else f"Listo, señor: {title[:1].lower() + title[1:]}, en gráfico {kind}."
-    return f"There you go, sir: {title}, as a {' and '.join(names[k][1] for k in which)} chart."
+        kind = names[which[0]][0] if len(which) == 1 else ", ".join(names[k][0] for k in which[:-1]) + " y " + names[which[-1]][0]
+        what = f"gráfico {kind}" if len(which) == 1 else f"gráficos {kind}"
+        return f"Listo, señor: {t + ', en ' if t else ''}{what}."
+    return f"There you go, sir: {title + ', as ' if t else ''}{' and '.join(names[k][1] for k in which)} chart{'s' if len(which) > 1 else ''}."
+
+
+def holo_chart(text: str, es: bool, say_es: bool | None = None, tell: Callable[[str, str], None] | None = None) -> str:
+    """'hacé un gráfico de barras y uno circular en el holo' -> the numbers he gave, or the ones in JARVIS's last answer,
+    drawn by a fixed scene (jarvis/holochart.py), 0 tokens. 'gráficos de las empresas que más valen' with no numbers
+    around -> ONE small no-tools question for the data (~3.5k tokens), then drawn the same way. The agent used to write
+    each chart: ~140k tokens, and it didn't see the conversation, so it made data up."""
+    say_es = es if say_es is None else say_es
+    which = holochart.kinds(text)
+    zero = {"input": 0, "output": 0, "total": 0}
+    items, unit = holochart.parse(text)
+    if items:
+        return _draw_chart("Gráfico" if es else "Chart", items, unit, which, es, zero, "he gave")
+    about = holochart.topic(text)
+    if not about and brain.last["answer"]:  # "un gráfico de eso": the list JARVIS just gave
+        items, unit = holochart.parse(brain.last["answer"])
+        if items:
+            return _draw_chart(holochart.title_of(brain.last["user"]), items, unit, which, es, zero, "from your last answer")
+    if not about:
+        return ("¿Sobre qué quiere el gráfico, señor? Por ejemplo: «un gráfico de las empresas que más valen»." if es else
+                "What should the chart be about, sir? For example: \"a chart of the most valuable companies\".")
+    tell = tell or announce["done"] or (lambda _s, _f: None)
+    box: dict = {"said": None, "late": False}
+    lock, ready = threading.Lock(), threading.Event()
+
+    def say(line: str, full: str) -> None:  # quick enough: it IS the answer; else told when it's ready
+        with lock:
+            box["said"], late = (line, full), box["late"]
+        ready.set()
+        if late:
+            tell(line, full)
+
+    def work() -> None:
+        used: dict = {}
+        try:
+            got = brain.quick(holochart.DATA_ASK.format(q=text, lang="Spanish" if es else "English"), usage=used)
+            items, unit, title = holochart.from_json(got)
+            if not items:
+                say("No conseguí los datos, señor." if say_es else "I couldn't get the data, sir.", got[:300])
+                return
+            said = _draw_chart(title or about, items, unit, which, say_es, used or zero, "you looked up (approximate, from what you know)")
+            say(said, said + "\n\n" + (holo.tokens_line(used, es) or ""))
+        except Exception as e:  # noqa: BLE001
+            say(("No pude armar el gráfico: " if say_es else "I couldn't build the chart: ") + type(e).__name__, str(e)[:300])
+    _in_thread(work)
+    ready.wait(12)
+    with lock:
+        box["late"] = box["said"] is None
+        if box["said"]:
+            return box["said"][0]  # (the Holo view shows the tokens)
+    return "Busco los datos y lo armo, señor; le aviso." if es else "Getting the numbers and drawing it, sir."
 
 
 def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = None) -> str | None:
@@ -633,7 +675,7 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
     if surprise and not picks:
         picks = random.sample(HOLO_SURPRISES, 4)
     if re.search(r"gr[aá]fic|chart|graph|diagram|datos|\bdata\b|estad[ií]st|ventas|gastos|sales|barras|circular|torta", text, re.I):
-        return holo_chart(text, es)  # drawn here from the conversation's numbers: no agent, no tokens
+        return holo_chart(text, es, say_es, tell)  # drawn here from the conversation's numbers: no agent, no tokens
     if not what and not surprise:
         return "¿De qué lo quiere, señor?" if es else "Of what, sir?"
     _holo_bg["busy"] = True
