@@ -368,6 +368,30 @@ def ask(content, timeout: int = 300, session: str | None = None, usage: dict | N
     return answer
 
 
+def quick(prompt: str, usage: dict | None = None, timeout: int = 60) -> str:
+    """One small question with no tools, no workspace and no history (data for a chart): ~3.5k tokens and ~3 s on
+    claude-cli (measured), against ~140k for an agent run. Other agents: a side conversation."""
+    a = _agent()
+    if a["kind"] != "claude-cli":
+        return ask(prompt, timeout=timeout, session=side("quick"), usage=usage)
+    import os
+    import shutil
+    empty = settings.DATA / "quick"  # no CLAUDE.md here: nothing extra is read
+    empty.mkdir(parents=True, exist_ok=True)
+    cmd = [shutil.which("claude") or "claude", "-p", "--tools", "", "--system-prompt", "Answer with JSON only.",
+           "--disable-slash-commands", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
+           "--output-format", "json", "--model", "claude-haiku-5-5", "--max-turns", "1"]
+    r = subprocess.run(cmd, input=prompt, cwd=empty, capture_output=True, text=True, encoding="utf-8", timeout=timeout,
+                       env={**os.environ, "JARVIS_SIDE_TASK": "1"}, creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        data = json.loads(r.stdout)
+    except ValueError:
+        return r.stdout.strip()
+    if usage is not None:
+        usage.update(tokens_of(data))
+    return str(data.get("result") or "").strip()
+
+
 def ask_stream(content, timeout: int = 300):
     """Text as your agent writes it (stream=true)."""
     import httpx
