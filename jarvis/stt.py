@@ -86,6 +86,10 @@ if __name__ == "__main__":
     f = {r"^hello\W*$": "Hacelo.", r"\brama\b": "RAM"}
     assert fix("Hello.", f) == "Hacelo." and fix("Hello Jarvis", f) == "Hello Jarvis"
     assert fix("Cuánta memoria Rama tengo", f) == "Cuánta memoria RAM tengo" and fix("Ramallo", f) == "Ramallo"
+    import importlib.util
+    if importlib.util.find_spec("onnx_asr") is None:  # Parakeet is an extra: without it there's no engine to test
+        print("ok (Parakeet not installed)")
+        raise SystemExit
     e = engine()
     assert engine() is e
     assert e.transcribe(np.zeros(0, np.float32)).text == ""

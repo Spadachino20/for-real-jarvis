@@ -1,0 +1,4 @@
+# Optional, not needed: the real torch instead of JARVIS's stand-in (jarvis/lean.py). Only if you want RealtimeSTT's
+# PyTorch paths back.  install.ps1 -Extras torch, or:  .venv\Scripts\python.exe -m pip install -r requirements-torch.txt
+torch
+torchaudio

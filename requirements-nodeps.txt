@@ -1,0 +1,4 @@
+# Installed with --no-deps: both list torch (the heaviest part of the old install) but JARVIS doesn't use it.
+# Their other dependencies are in requirements.txt.
+RealtimeSTT==1.1.2        # ears: Silero VAD (raw ONNX) + faster-whisper, or Parakeet
+silero-vad==6.2.3         # the VAD model file RealtimeSTT reads (without it the orb is deaf)
