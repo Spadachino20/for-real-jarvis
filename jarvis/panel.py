@@ -39,6 +39,7 @@ TASKS = {
 _cache: dict[str, tuple[float, object]] = {}
 _gateway = None
 _mode = {"name": None, "state": "free", "result": "", "time": "", "active": None}
+_mode_lock = threading.Lock()  # the panel, your voice and the phone can all start a mode at once: one gets it
 _chat = {"waiting": False, "error": ""}
 
 
@@ -971,11 +972,12 @@ def run_mode(mode_id: str, leaving: bool = False, by: str = "the panel or a voic
     mode = next((m for m in settings.modes() if m.get("id") == mode_id), None)
     if mode is None:
         return "Unknown mode."
-    if _mode["state"] == "running":
-        return "A mode is already running."
+    with _mode_lock:  # checked and taken in one step: two quick presses used to both see "free" and run it twice
+        if _mode["state"] == "running":
+            return "A mode is already running."
+        _mode.update(name=mode.get("title") or mode_id, state="running", result="", time=time.strftime("%H:%M"))
 
     def work() -> None:
-        _mode.update(name=mode.get("title") or mode_id, state="running", result="", time=time.strftime("%H:%M"))
         try:
             if leaving:
                 result = "JARVIS: " + brain.ask("[PANEL] " + mode["exit_message"], timeout=120)
