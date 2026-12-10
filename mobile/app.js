@@ -4,7 +4,7 @@
 const LANG = (navigator.language || "es").toLowerCase().startsWith("en") ? "en" : "es";
 const T = {
   es: {
-    password: "Contraseña", enter: "Entrar", wrong: "Contraseña incorrecta.", offline: "Sin conexión.",
+    password: "Contraseña", enter: "Entrar", wrong: "Contraseña incorrecta.", locked: "Demasiados intentos. Probá de nuevo en 15 minutos.", offline: "Sin conexión.",
     conversations: "Conversaciones", new: "Nueva conversación", speak: "Leer respuestas en voz alta", logout: "Salir",
     write: "Escribile a JARVIS…", mic: "Hablar", photo: "Foto (galería o cámara)", badPhoto: "No pude abrir esa foto. Probá con otra.", send: "Enviar", brain: "Cambiar cerebro",
     pc: "PC conectada", cloudOff: "Nube · PC apagada", cloudForced: "Solo nube (tocá para usar la PC)",
@@ -16,7 +16,7 @@ const T = {
     bootMemory: "Cargando memoria", bootOnline: "Todos los sistemas en línea",
   },
   en: {
-    password: "Password", enter: "Enter", wrong: "Wrong password.", offline: "No connection.",
+    password: "Password", enter: "Enter", wrong: "Wrong password.", locked: "Too many tries. Try again in 15 minutes.", offline: "No connection.",
     conversations: "Conversations", new: "New conversation", speak: "Read answers aloud", logout: "Log out",
     write: "Message JARVIS…", mic: "Talk", photo: "Photo (gallery or camera)", badPhoto: "Couldn't open that photo. Try another one.", send: "Send", brain: "Switch brain",
     pc: "PC connected", cloudOff: "Cloud · PC off", cloudForced: "Cloud only (tap to use the PC)",
@@ -52,6 +52,7 @@ async function api(action, body = {}) {
     body: JSON.stringify({ action, lang: LANG, ...body }),
   });
   if (r.status === 401) { showLogin(T.wrong); throw new Error("401"); }
+  if (r.status === 429) { showLogin(T.locked); throw new Error("401"); }  // the door is shut for a while (same path as a wrong password)
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
 }

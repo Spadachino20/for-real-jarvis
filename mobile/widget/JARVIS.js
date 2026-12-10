@@ -12,11 +12,11 @@ const T = ES
   ? { pc: "PC en línea", cloud: "Nube", seen: "PC vista", talk: "Hablar", app: "App", panel: "PC", none: "Sin recordatorios",
       next: "Próximo", waiting: "espera a la PC", nothing: "Nada sonando", error: "Sin conexión", setup: "Tocá para configurar en Scriptable",
       askUrl: "Dirección de tu app", askPass: "Contraseña de la app", saved: "Listo. Agregá el widget a tu pantalla de inicio.",
-      wrong: "Contraseña incorrecta", today: "hoy", tomorrow: "mañana" }
+      wrong: "Contraseña incorrecta", locked: "Demasiados intentos, esperá 15 min", today: "hoy", tomorrow: "mañana" }
   : { pc: "PC online", cloud: "Cloud", seen: "PC seen", talk: "Talk", app: "App", panel: "PC", none: "No reminders",
       next: "Next", waiting: "waits for the PC", nothing: "Nothing playing", error: "Offline", setup: "Tap to set up in Scriptable",
       askUrl: "Your app's address", askPass: "App password", saved: "Done. Add the widget to your home screen.",
-      wrong: "Wrong password", today: "today", tomorrow: "tomorrow" };
+      wrong: "Wrong password", locked: "Too many tries, wait 15 min", today: "today", tomorrow: "tomorrow" };
 
 const base = () => (Keychain.contains(KEY_URL) ? Keychain.get(KEY_URL) : "").replace(/\/$/, "");
 const SHORTCUT = "shortcuts://run-shortcut?name=" + encodeURIComponent("JARVIS");
@@ -41,6 +41,7 @@ async function fetchData() {
   r.body = JSON.stringify({ action: "widget", lang: ES ? "es" : "en" });
   const d = await r.loadJSON();
   if (r.response.statusCode === 401) throw new Error(T.wrong);
+  if (r.response.statusCode === 429) throw new Error(T.locked);
   if (d.error) throw new Error(d.error);
   return d;
 }

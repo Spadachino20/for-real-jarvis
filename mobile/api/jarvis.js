@@ -24,6 +24,62 @@ function passwordOk(given) {
   return b.length > 0 && a.length === b.length && timingSafeEqual(a, b);
 }
 
+// ---------- the door: wrong passwords can't be tried forever ----------
+// The app sends the password with every request, and the right one reaches your real agent (chat, screenshots, modes),
+// so guesses are counted in Supabase (login_fails, see supabase.sql): 10 wrong from one address in 15 minutes shut the
+// door for that address, 100 from anywhere shut it for everyone, and it opens again by itself. While it's shut even the
+// right password is turned away, or a guess that happens to be right would still get in.
+// A memory count stands in front (a warm Vercel instance keeps it) and still works if supabase.sql wasn't re-run yet.
+const LOCK_FAILS = 10, LOCK_MS = 15 * 60e3;
+const fails = new Map();  // ip -> times of wrong passwords, this instance only
+const gateCache = new Map();  // ip -> time Supabase last said "open" (one extra request a minute, not one per message)
+let gateMissing = false;
+
+export function clientIp(headers) {
+  return String(headers["x-real-ip"] || String(headers["x-forwarded-for"] || "").split(",")[0] || "?").trim().slice(0, 64) || "?";
+}
+
+export function memoryLocked(ip, now = Date.now()) {
+  const recent = (fails.get(ip) || []).filter((t) => now - t < LOCK_MS);
+  recent.length ? fails.set(ip, recent) : fails.delete(ip);
+  return recent.length >= LOCK_FAILS;
+}
+
+export function memoryFail(ip, now = Date.now()) {
+  fails.set(ip, [...(fails.get(ip) || []).filter((t) => now - t < LOCK_MS), now]);
+  if (fails.size > 5000) fails.delete(fails.keys().next().value);  // someone rotating addresses: don't grow forever
+}
+
+async function gate(action, ip) {  // true = shut. Supabase without login_fails yet: the memory count alone.
+  if (gateMissing) return false;
+  try {
+    return !!(await db(action, { ip })).locked;
+  } catch (e) {
+    if (/unknown action/.test(e.message)) {
+      gateMissing = true;
+      console.error("The app's password has no lockout in Supabase yet: run mobile/supabase.sql again (it keeps your data).");
+      return false;
+    }
+    throw e;
+  }
+}
+
+// null = come in; otherwise [status, body] to answer with
+async function door(req) {
+  const ip = clientIp(req.headers);
+  const shut = [429, { error: "too many tries", retry_minutes: 15 }];
+  if (memoryLocked(ip)) return shut;
+  if (!passwordOk(req.headers["x-jarvis-password"])) {
+    memoryFail(ip);
+    return (await gate("login_fail", ip)) || memoryLocked(ip) ? shut : [401, { error: "wrong password" }];
+  }
+  if (Date.now() - (gateCache.get(ip) || 0) < 60e3) return null;
+  if (await gate("login_gate", ip)) return shut;
+  gateCache.set(ip, Date.now());
+  if (gateCache.size > 5000) gateCache.delete(gateCache.keys().next().value);
+  return null;
+}
+
 const LINES = {
   es: {
     noKey: "Mi cerebro de bolsillo no tiene clave todavía, señor. Falta GROQ_API_KEY o GEMINI_API_KEY en Vercel.",
@@ -381,7 +437,8 @@ const slug = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCa
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
-  if (!passwordOk(req.headers["x-jarvis-password"])) return res.status(401).json({ error: "wrong password" });
+  const shut = await door(req);
+  if (shut) return res.status(shut[0]).json(shut[1]);
   const b = req.body || {};
   const lang = b.lang === "en" ? "en" : "es";
   try {

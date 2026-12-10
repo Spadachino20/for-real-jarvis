@@ -52,6 +52,13 @@ create table if not exists inbox (               -- what waits for the PC howeve
 
 create table if not exists notes (path text primary key, content text not null, updated_at timestamptz not null default now());
 
+create table if not exists login_fails (         -- wrong app passwords: too many and the app door stays shut for a while
+  id bigint generated always as identity primary key,
+  ip text not null,
+  at timestamptz not null default now()
+);
+create index if not exists login_fails_ip on login_fails (ip, at);
+
 alter table jarvis_keys enable row level security;
 alter table conversations enable row level security;
 alter table messages enable row level security;
@@ -59,7 +66,8 @@ alter table jobs enable row level security;
 alter table pc_status enable row level security;
 alter table notes enable row level security;
 alter table inbox enable row level security;
-revoke all on jarvis_keys, conversations, messages, jobs, pc_status, notes, inbox from anon, authenticated;
+alter table login_fails enable row level security;
+revoke all on jarvis_keys, conversations, messages, jobs, pc_status, notes, inbox, login_fails from anon, authenticated;
 
 insert into conversations (title, main)
 select 'Main', true where not exists (select 1 from conversations where main);
@@ -150,6 +158,22 @@ begin
     elsif action = 'inbox_cancel' then
       delete from inbox where id = (args->>'id')::bigint and done_at is null;
       return '{}'::jsonb;
+
+    -- the app's password (mobile/api/jarvis.js): 10 wrong ones from one address in 15 minutes shut the door for that
+    -- address; 100 from anywhere shut it for everyone (someone trying from many addresses). It opens again by itself.
+    elsif action = 'login_fail' then
+      insert into login_fails (ip) values (left(coalesce(args->>'ip', '?'), 64));
+      delete from login_fails where at < now() - interval '1 day';
+      action := 'login_gate';
+    elsif action = 'login_ok' then
+      delete from login_fails where ip = left(coalesce(args->>'ip', '?'), 64);
+      return '{}'::jsonb;
+    end if;
+
+    if action = 'login_gate' then
+      return jsonb_build_object('locked',
+        (select count(*) from login_fails where ip = left(coalesce(args->>'ip', '?'), 64) and at > now() - interval '15 minutes') >= 10
+        or (select count(*) from login_fails where at > now() - interval '15 minutes') >= 100);
     end if;
 
   elsif who = 'pc' then
