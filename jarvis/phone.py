@@ -174,7 +174,69 @@ def snapshot() -> dict:
             print("phone: snapshot", key, type(e).__name__)
     info["mode"] = {k: panel._mode.get(k) for k in ("name", "state", "result", "time", "active")}
     info["reminders"] = sorted(reminders.load(), key=lambda r: r["at"])[:30]
+    try:  # the PC tab's "restart agent" and "change house" buttons only show where they'd work
+        from . import brain
+        info["restart"] = bool(brain.can_restart())
+    except Exception:  # noqa: BLE001
+        pass
+    info["houses"] = bool(settings.load().get("agent_openclaw"))
+    info["holo"] = holo_gallery()
     return info
+
+
+def holo_gallery() -> list[dict]:
+    """The real models in the panel's Holo view (newest first), so the phone can show them too. Scenes the agent wrote
+    and charts stay on the PC: they're drawn by the PC's own Holo view."""
+    try:
+        from . import holo
+    except ImportError:  # this PC doesn't have the Holo view yet
+        return []
+    out, seen = [], set()
+    for i in holo.state()["list"]:
+        if i.get("kind") == "model" and i.get("uid") and i["uid"] not in seen:
+            seen.add(i["uid"])
+            out.append({k: i.get(k, "") for k in ("uid", "title", "credit", "license")})
+    return out[:12]
+
+
+def holo_show(uid: str) -> tuple[bool, str]:
+    """The phone's "show it on the PC": that exact Sketchfab model into the panel's Holo view. No agent, no tokens."""
+    import re
+    if not re.fullmatch(r"[0-9a-f]{32}", uid or ""):
+        return False, "bad model id"
+    try:
+        from . import holo, panel
+    except ImportError:
+        return False, "this PC doesn't have the Holo view yet"
+    for i in holo._index():  # shown before: again at once, no download
+        if i.get("uid") == uid and not i.get("error") and (holo.BASE / i["file"]).exists():
+            entry = holo._add(dict(i))
+            break
+    else:
+        token = holo._token()
+        if not token:
+            return False, "no sketchfab_token in data\\settings.json"
+        import httpx
+        r = httpx.get(f"{holo.API}/models/{uid}", headers={"Authorization": f"Token {token}"}, timeout=20)
+        r.raise_for_status()
+        m = r.json()
+        if not m.get("isDownloadable"):
+            return False, "Sketchfab doesn't let this one be downloaded"
+        file = holo._download(uid, token)
+        lic, user = m.get("license") or {}, m.get("user") or {}
+        entry = holo._add({"kind": "model", "query": holo._norm(m.get("name") or uid), "title": m.get("name") or uid, "uid": uid,
+                           "file": file.relative_to(holo.BASE).as_posix(), "faces": holo._faces(m),
+                           "credit": user.get("displayName") or user.get("username") or "",
+                           "license": lic.get("label") or lic.get("slug") or "",
+                           "url": m.get("viewerUrl") or f"https://sketchfab.com/3d-models/{uid}"})
+    if hasattr(panel, "open_holo"):
+        panel.open_holo()
+    try:
+        from . import brain
+        brain.note(f"he put '{entry.get('title')}' (a real Sketchfab model) in the Holo view from his phone")
+    except Exception:  # noqa: BLE001
+        pass
+    return True, entry.get("title") or "ok"
 
 
 def screenshot() -> str:
@@ -232,6 +294,14 @@ def action(name: str, value: str = "") -> tuple[bool, str]:
         return bool(ctypes.windll.user32.LockWorkStation()), "ok"
     if name == "reminder_remove":
         return True, reminders.main(["remove", str(value)])
+    if name == "holo":
+        return holo_show(value.strip())
+    if name == "restart_agent":
+        err = panel.control("restart_agent", "")
+        return err is None, err or "ok"
+    if name == "house" and value in ("light", "big"):
+        err = panel.control("house", value)
+        return err is None, err or "ok"
     if name == "status":
         return True, "ok"
     return False, "unknown button"

@@ -6,6 +6,8 @@ Object.assign(T, {
     tabChat: "Chat", tabPc: "PC", tabReminders: "Recordar", tabNotes: "Notas", tabStudy: "Estudio",
     modes: "Modos", actions: "Acciones", screen: "Ver pantalla", lock: "Bloquear", volDown: "Bajar", volUp: "Subir", mute: "Silencio",
     pcOff: "PC apagada", pcOn: "PC prendida", lastSeen: "Visto por última vez", never: "todavía nunca se conectó",
+    agentCard: "Agente", restartAgent: "Reiniciar agente", restartAsk: "¿Reinicio el agente de la PC? Tarda unos segundos.",
+    goLight: "A la casa liviana", goBig: "A la casa grande (OpenClaw)", moving: "Cambiando de casa…",
     houseLight: "casa liviana", houseBig: "casa grande", cpu: "CPU", ram: "RAM", disks: "Discos", since: "Prendida desde",
     free: "libres", topProcs: "Lo que más memoria usa", noModes: "Todavía no tenés modos: armalos con JARVIS.",
     modeRunning: "Corriendo", modeDone: "Listo", leave: "Salir de", nothingPlaying: "Nada sonando",
@@ -28,6 +30,8 @@ Object.assign(T, {
     tabChat: "Chat", tabPc: "PC", tabReminders: "Remind", tabNotes: "Notes", tabStudy: "Study",
     modes: "Modes", actions: "Actions", screen: "See screen", lock: "Lock", volDown: "Down", volUp: "Up", mute: "Mute",
     pcOff: "PC off", pcOn: "PC on", lastSeen: "Last seen", never: "it hasn't connected yet",
+    agentCard: "Agent", restartAgent: "Restart agent", restartAsk: "Restart the PC's agent? It takes a few seconds.",
+    goLight: "To the light house", goBig: "To the big house (OpenClaw)", moving: "Changing house…",
     houseLight: "light house", houseBig: "big house", cpu: "CPU", ram: "RAM", disks: "Disks", since: "On since",
     free: "free", topProcs: "Using the most memory", noModes: "No modes yet: build them with JARVIS.",
     modeRunning: "Running", modeDone: "Done", leave: "Leave", nothingPlaying: "Nothing playing",
@@ -72,6 +76,7 @@ function showTab(tab) {
   if (tab === "reminders") loadReminders();
   if (tab === "notes") loadNotes();
   if (tab === "study") loadTopics();
+  if (tab === "holo") window.loadHolo?.(); else window.pauseHolo?.();  // mobile/hologram.js
 }
 
 // ---------- buttons on the PC ----------
@@ -129,6 +134,18 @@ function drawPc() {
   }));
   $("pc-modes").querySelectorAll("[data-exit]").forEach((b) => (b.onclick = () => button("mode_exit", b.dataset.exit, b).then((r) => r !== null && toast("↩"))));
   $("pc-mode").textContent = mode.name ? `${mode.state === "running" ? T.modeRunning : T.modeDone}: ${mode.name} ${mode.time || ""} ${mode.state === "running" ? "" : (mode.result || "").slice(0, 160)}` : "";
+
+  // the agent: restart it, or change house (light = one `claude`, big = OpenClaw), like the panel's Control section
+  $("pc-agent").hidden = !online || !(info.restart || info.houses);
+  $("pc-agent").innerHTML = `<h3>${T.agentCard}</h3><div class="grid">` +
+    (info.restart ? `<button class="tile" data-agent="restart">${ico('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>')}<span>${T.restartAgent}</span></button>` : "") +
+    (info.houses ? `<button class="tile" data-agent="house">${ico('<path d="M4 11 12 4l8 7v9H4z"/><path d="M10 20v-6h4v6"/>')}<span>${info.house === "light" ? T.goBig : T.goLight}</span></button>` : "") +
+    `</div>`;
+  $("pc-agent").querySelectorAll("[data-agent]").forEach((b) => (b.onclick = async () => {
+    if (b.dataset.agent === "restart") {
+      if (confirm(T.restartAsk) && (await button("restart_agent", "", b)) !== null) toast("✓");
+    } else if ((await button("house", info.house === "light" ? "big" : "light", b)) !== null) toast(T.moving);
+  }));
 
   const pc = info.pc;
   $("pc-metrics").innerHTML = !pc ? "" :
