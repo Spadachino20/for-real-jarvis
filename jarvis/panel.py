@@ -458,7 +458,7 @@ _HOLO = re.compile(r"holo?gram|\bholos?\b|proyecci[oó]n|(?:modelo|dibujo|gr[aá
                    r"\bmodel[aá](?:me)?\s+(?:un|una|el|la)\b", re.I)
 # what to look for: the request without "Jarvis, haceme un holograma de un ..." around it
 _HOLO_WORDS = re.compile(r"\b(?:jarvis|por favor|please|s[eé]ñor|sir|hac[eé]|haceme|hazme|haz|cre[aá]|cr[eé]ame|arm[aá]|armame|"
-                         r"mostr[aá](?:me)?|muestra(?:me)?|ense[nñ][aá]me|pon[eé]|ponme|poneme|quiero|quisiera|ver|make|build|show|"
+                         r"mostr[aá](?:me)?|muestra(?:me)?|pas[aá](?:me)?|p[aá]s[ae]me|tra[eé](?:me)?|tr[aá]eme|dame|ense[nñ][aá]me|pon[eé]|ponme|poneme|quiero|quisiera|ver|make|build|show|"
                          r"me|give|create|model[aá](?:me)?|can you|could you|pod[eé]s|puedes|"
                          r"holo?gramas?|holograms?|holos?|armaduras?|trajes?|figuras?|versi[oó]n|proyecci[oó]n|modelos?|models?|dibujos?|drawings?|gr[aá]ficos?|charts?|maquetas?|renders?|"
                          r"en 3\s?d|in 3\s?d|3\s?d|tridimensional(?:es)?|"
@@ -470,7 +470,8 @@ _CHATTER = re.compile(r"\b(?:su+pe+r+|genial|bien|bueno|buen[ií]simo|dale|ok(?:
                       r"gracias|ahora|ya|y|tambi[eé]n|otra vez|great|cool|nice|awesome|thanks|now|and|also|again|"
                       r"ahi|ah[ií]|aca|ac[aá]|here|there)\b", re.I)
 # "un holo sorpresa", "de tu elección", "el que quieras": JARVIS picks
-_SURPRISE = re.compile(r"sorpresa|(?:tu|su) elecci[oó]n|eleg[ií] (?:vos|t[uú])|elige t[uú]|el que (?:vos )?quieras|lo que (?:vos )?quieras|"
+_SURPRISE = re.compile(r"sorpresa|sorprend|(?:tu|su) elecci[oó]n|\beleg[ií]\b|\belige\b|\bescog|\bdecid[ií]\b|\bque (?:vos |t[uú] |usted )?quier(?:as|a|es)\b|"
+                       r"(?:que|lo que) (?:se )?te (?:guste|ocurra|parezca)|(?:que|lo que) (?:se )?le (?:guste|ocurra|parezca)|el tuyo|tu favorito|"
                        r"cualquier(?:a| cosa)|al azar|aleatori|random|surprise|your (?:choice|pick)|you (?:choose|pick)|whatever you (?:want|like)|anything", re.I)
 # what JARVIS picks for a surprise: well-known things with good real models on Sketchfab (spoken name, search words)
 HOLO_SURPRISES = [("el Halcón Milenario", "Millennium Falcon"), ("un Tiranosaurio Rex", "T-Rex"), ("el cohete Saturno V", "Saturn V"),
