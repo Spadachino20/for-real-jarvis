@@ -57,7 +57,7 @@ Nothing listens on your PC and no port is opened: the PC asks the meeting point 
    | `SUPABASE_URL` | `https://<ref>.supabase.co` |
    | `SUPABASE_KEY` | the project's publishable key |
    | `JARVIS_SERVER_SECRET` | the server secret |
-   | `APP_PASSWORD` | the password you'll type on the phone |
+   | `APP_PASSWORD` | the password you'll type on the phone: make it long (a few words, 16+ characters), since it opens your real agent |
    | `GROQ_API_KEY` | your Groq key |
    | `GEMINI_API_KEY` | your Gemini key |
    | `JARVIS_NAME` | optional, e.g. `JARVIS` |
@@ -77,6 +77,11 @@ Nothing listens on your PC and no port is opened: the PC asks the meeting point 
    personality and memory as the one on your PC. To keep those on the PC, set `"phone": {"persona": false}` in settings. From then on the orb links itself every time it starts.
 
 ## Good to know
+
+- **Wrong passwords**: 10 wrong ones from one address in 15 minutes shut the app's door for that address for 15 minutes,
+  and 100 from anywhere shut it for everyone (someone guessing from many addresses). It opens again by itself.
+  Updating from an older version? Paste [`supabase.sql`](supabase.sql) in the SQL editor and run it again: it keeps
+  your conversations and notes, and adds the count. Until then the lockout only counts per Vercel instance.
 
 - Your notes, your agent's identity and memory files, and phone messages go to Groq or Google when the pocket brain answers. On Gemini's free tier Google may
   use them to improve its products; leave out the notes folder if that's not OK for you.

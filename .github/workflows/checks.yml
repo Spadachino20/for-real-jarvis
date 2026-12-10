@@ -25,5 +25,7 @@ jobs:
         run: python -m jarvis.reminders --check
       - name: Who he thinks you're talking to (addressed.py)
         run: python -m jarvis.addressed
+      - name: One place for the shortcuts (intent.py)
+        run: python -m jarvis.intent
       - name: The exam (every self-check at once)
         run: python -m jarvis.exam

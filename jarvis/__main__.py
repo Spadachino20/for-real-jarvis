@@ -29,31 +29,6 @@ GREETING = {"en": ('Online, sir. Say "Hey {name}" or press {key}.', "Online, sir
             "es": ('En línea, señor. Diga "oye {name}" o apriete {key}.', "En línea, señor.")}
 
 
-def quick_reply(text: str, lang: str) -> str | None:
-    """Questions JARVIS answers himself, instantly, without asking the agent."""
-    import datetime
-    t, now, es = text.lower(), datetime.datetime.now(), lang == "es"
-    days = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
-    months = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
-    if re.search(r"\b(qu[eé] hora( es)?|what time( is it)?|the time)\b", t):
-        return f"Son las {now:%H:%M}, señor." if es else f"It's {now:%H:%M}, sir."
-    if re.search(r"\b(qu[eé] (d[ií]a|fecha) es( hoy)?|what('?s| is) (the date|today)|what day is it)\b", t):
-        return (f"Hoy es {days[now.weekday()]} {now.day} de {months[now.month - 1]}, señor." if es
-                else f"Today is {now:%A, %B} {now.day}, sir.")
-    if re.search(r"c[aá]mara|camera", t) and re.search(
-            r"\b(apag|desactiv|quit|cerr|cierr|prend|encend|activ|turn|switch|disable|enable|stop|start)|\b(on|off)\b", t):
-        off = re.search(r"\b(apag|desactiv|quit|cerr|cierr|disable|stop)|\boff\b", t)
-        from .hands import CAMERA_OFF
-        from .brain import note
-        note(f"turned the gesture camera {'off' if off else 'on'} (he asked by voice)")
-        if off:
-            CAMERA_OFF.touch()
-            return "Cámara apagada, señor." if es else "Camera off, sir."
-        CAMERA_OFF.unlink(missing_ok=True)
-        return "Cámara encendida, señor." if es else "Camera on, sir."
-    return None
-
-
 def selftest() -> None:
     for module in ("settings", "brain", "voice", "panel"):
         r = subprocess.run([sys.executable, "-m", f"jarvis.{module}"], capture_output=True, text=True,
@@ -151,8 +126,8 @@ def app(with_voice: bool) -> None:
             while parts["brain"] is None:
                 time.sleep(0.3)
             t0 = time.time()
-            from .house import move_reply
-            from .panel import show_reply, holo_reply, background_reply, message_reply, metrics_reply, mode_reply, open_reply, remember, where_reply
+            from .panel import remember, where_reply
+            from .intent import local_reply
             spoken = "en" if voice and settings.load()["speak_english"] else lang  # local replies in the language he speaks
             from . import copilot
             if copilot.active():  # typed in the orb's chat while it watches
@@ -161,7 +136,7 @@ def app(with_voice: bool) -> None:
                 return
             if not (reply := where_reply(text, spoken)):
                 remember(text)
-            if reply or (reply := copilot.reply(text, spoken, said, parts["ears"]) or quick_reply(text, spoken) or move_reply(text, spoken) or mode_reply(text, spoken) or open_reply(text, spoken) or metrics_reply(text, spoken) or message_reply(text, spoken) or holo_reply(text, spoken, finished) or show_reply(text, spoken, said) or background_reply(text, spoken, finished)):  # modes run here, not through the agent: instant and reliable
+            if reply or (reply := local_reply(text, spoken, say=said, done=finished, ears=parts["ears"], orb=True)):  # modes, apps, PC... here, not through the agent (jarvis/intent.py)
                 orb.show("JARVIS", reply)
                 if voice and parts["ears"]:
                     parts["ears"].speak(reply)
