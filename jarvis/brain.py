@@ -77,9 +77,14 @@ def _messages(content) -> list[dict]:
     return _history[-8:] + [{"role": "user", "content": content}]
 
 
+last = {"user": "", "answer": ""}  # the last exchange, whatever the agent (a hologram chart draws the numbers in it)
+
+
 def _remember(content, answer: str) -> None:
+    text = content if isinstance(content, str) else content[0]["text"]
+    if answer:
+        last.update(user=re.sub(r"^(?:\[[^\]]*\]\s*)+", "", text)[-600:], answer=answer[-6000:])
     if _agent()["kind"] != "openclaw" and answer:
-        text = content if isinstance(content, str) else content[0]["text"]
         _history.extend([{"role": "user", "content": text}, {"role": "assistant", "content": answer}])
 
 

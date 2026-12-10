@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
 
-from . import brain, holo, settings
+from . import brain, holo, holochart, settings
 
 PORT = 18790
 LOG = settings.DATA / "jarvis.log"
@@ -576,6 +576,37 @@ def _holo_agent(text: str, tried: str, es: bool, say_es: bool, tell: Callable[[s
         _holo_bg["busy"] = False
 
 
+def holo_chart(text: str, es: bool) -> str:
+    """'hacé un gráfico de barras y uno circular en el holo' -> the numbers he gave, or the ones in JARVIS's last answer,
+    drawn by a fixed scene (jarvis/holochart.py). The agent used to write each chart: ~140k tokens, with made-up data."""
+    which = holochart.kinds(text)
+    items, unit = holochart.parse(text)
+    title = "Gráfico" if es else "Chart"
+    if not items and brain.last["answer"]:
+        items, unit = holochart.parse(brain.last["answer"])
+        title = holochart.title_of(brain.last["user"]) if items else title
+    if not items:
+        return ("¿Con qué números, señor? Dígamelos («enero 10, febrero 25...») o pídame primero la lista y después el gráfico."
+                if es else "With which numbers, sir? Tell me them, or ask me for the list first and then the chart.")
+    before = holo.newest()
+    path = holo.BASE / "charts" / f"chart-{int(time.time())}.js"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(holochart.scene(title, items, unit, which), encoding="utf-8")
+    got = holo.built(str(path), title)
+    if got.get("error"):
+        return ("No pude armar el gráfico: " if es else "I couldn't build the chart: ") + got["error"]
+    open_holo()
+    holo.spent(before, {"input": 0, "output": 0, "total": 0})
+    names = {"bar": ("de barras", "bar"), "pie": ("circular", "pie")}
+    brain.note(f"drew '{title}' as a hologram chart ({', '.join(names[k][1] for k in which)}) with these numbers from the "
+               f"conversation: {'; '.join(f'{n} {v:g}' for n, v in items)}{' ' + unit if unit else ''}. If he wants other numbers, tell him to say them")
+    generic = title in ("Gráfico", "Chart")
+    if es:
+        kind = "de barras y circular" if len(which) == 2 else names[which[0]][0]
+        return f"Listo, señor: gráfico {kind} en el holograma." if generic else f"Listo, señor: {title[:1].lower() + title[1:]}, en gráfico {kind}."
+    return f"There you go, sir: {title}, as a {' and '.join(names[k][1] for k in which)} chart."
+
+
 def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = None) -> str | None:
     """A hologram request. A real Sketchfab model is tried first, right here: found within a few seconds, the answer IS
     "here it is". No real model: he's asked before the worker builds one (that costs ~100-300k tokens). Charts and
@@ -601,11 +632,10 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
     picks = [p for p in random.sample(HOLO_SURPRISES, len(HOLO_SURPRISES)) if p[1].lower() not in shown][:4] if surprise else []
     if surprise and not picks:
         picks = random.sample(HOLO_SURPRISES, 4)
-    quick = (bool(what) or surprise) and not re.search(r"gr[aá]fic|chart|graph|diagram|datos|\bdata\b|estad[ií]st|ventas|gastos|sales", text, re.I)
-    if not quick:  # a chart or a diagram: only the worker can make it
-        _holo_bg["busy"] = True
-        _in_thread(lambda: _holo_agent(text, "", es, say_es, tell))
-        return "Lo armo y le aviso, señor." if es else "Building it now, sir. I'll let you know."
+    if re.search(r"gr[aá]fic|chart|graph|diagram|datos|\bdata\b|estad[ií]st|ventas|gastos|sales|barras|circular|torta", text, re.I):
+        return holo_chart(text, es)  # drawn here from the conversation's numbers: no agent, no tokens
+    if not what and not surprise:
+        return "¿De qué lo quiere, señor?" if es else "Of what, sir?"
     _holo_bg["busy"] = True
     said = {"es": name, "en": name}
     ready = (lambda es_: (f"Listo, señor: {said['es']}." if es_ else f"There you go, sir: {said['en']}.") if not surprise else

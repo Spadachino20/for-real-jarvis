@@ -89,7 +89,7 @@ export default function build(THREE, kit) {
   -z (-1). Put lines, tubes and small parts there so they hug the body (`THREE.TubeGeometry` for a glowing line).
 - `kit.onEnd(group, y, z, end)`: the same from the front (end 1, +x) or the back (-1): headlights, grille, intakes,
   tail lights.
-- Charts: bars as boxes on a floor grid of lines, a label per bar and per axis, real numbers from what he gave you.
+- Charts: JARVIS draws them itself, free, from the numbers in the conversation (jarvis/holochart.py: bars and pie). Only build one yourself if he asks for a kind it can't draw; then: bars as boxes on a floor grid of lines, a label per bar and per axis, real numbers from the conversation, never made-up sample data.
 
 ## Modeling rules (what makes it look real instead of a toy)
 
