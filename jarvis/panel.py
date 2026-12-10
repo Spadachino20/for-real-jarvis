@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import re
 import secrets
 import subprocess
@@ -464,10 +465,35 @@ _HOLO_WORDS = re.compile(r"\b(?:jarvis|por favor|please|s[eé]ñor|sir|hac[eé]|
                          r"un|una|uno|unos|unas|el|la|los|las|lo|del|de|of|a|an|the|some|for|para|mi|my|tu|your|otro|otra|another)\b", re.I)
 
 
+# "superrr, ahora...", "dale, y ahora...": said around the request, not part of what to show
+_CHATTER = re.compile(r"\b(?:su+pe+r+|genial|bien|bueno|buen[ií]simo|dale|ok(?:ey|ay)?|perfecto|excelente|incre[ií]ble|wow|"
+                      r"gracias|ahora|ya|y|tambi[eé]n|otra vez|great|cool|nice|awesome|thanks|now|and|also|again|"
+                      r"ahi|ah[ií]|aca|ac[aá]|here|there)\b", re.I)
+# "un holo sorpresa", "de tu elección", "el que quieras": JARVIS picks
+_SURPRISE = re.compile(r"sorpresa|(?:tu|su) elecci[oó]n|eleg[ií] (?:vos|t[uú])|elige t[uú]|el que (?:vos )?quieras|lo que (?:vos )?quieras|"
+                       r"cualquier(?:a| cosa)|al azar|aleatori|random|surprise|your (?:choice|pick)|you (?:choose|pick)|whatever you (?:want|like)|anything", re.I)
+# what JARVIS picks for a surprise: well-known things with good real models on Sketchfab (spoken name, search words)
+HOLO_SURPRISES = [("el Halcón Milenario", "Millennium Falcon"), ("un Tiranosaurio Rex", "T-Rex"), ("el cohete Saturno V", "Saturn V"),
+                  ("un Lamborghini Aventador", "Lamborghini Aventador"), ("el DeLorean", "DeLorean"), ("el transbordador espacial", "Space Shuttle"),
+                  ("un X-Wing", "X-Wing"), ("la Estrella de la Muerte", "Death Star"), ("un Porsche 911", "Porsche 911"),
+                  ("el SR-71 Blackbird", "SR-71 Blackbird"), ("el módulo lunar del Apolo", "Lunar Module"), ("Optimus Prime", "Optimus Prime"),
+                  ("un Batimóvil", "Batmobile"), ("la Torre Eiffel", "Eiffel Tower"), ("un Ford Mustang", "Ford Mustang"),
+                  ("un Nissan Skyline GT-R", "Nissan Skyline"), ("el Titanic", "Titanic"), ("un Pokémon: Pikachu", "Pikachu")]
+
+
 def holo_subject(text: str) -> str:
-    """'Jarvis, haceme un holograma de un Audi R8 por favor' -> 'Audi R8'."""
-    rest = _HOLO_WORDS.sub(" ", re.sub(r"[¿?¡!.,:;\"']", " ", text))
-    return " ".join(rest.split())[:80]
+    """'Jarvis, haceme un holograma de un Audi R8 por favor' -> 'Audi R8'. 'superrr, ahora hacé un holo del Audi' -> 'Audi'."""
+    clean = re.sub(r"[¿?¡!.,:;\"']", " ", text)
+    m = list(re.finditer(r"holo?gramas?|holograms?|\bholos?\b|proyecci[oó]n|\bmaquetas?\b|\b(?:model|modelo)s?\b", clean, re.I))
+    if m:  # what follows "holograma ..." is the thing; only when nothing follows, what came before ("el Audi en holograma")
+        after, before = clean[m[-1].end():], clean[:m[0].start()]
+        clean = after if _CHATTER.sub(" ", _HOLO_WORDS.sub(" ", after)).strip() else before
+    rest = " ".join(_CHATTER.sub(" ", _HOLO_WORDS.sub(" ", clean)).split())
+    return re.sub(r"\s+(?:en|in|como|as)$", "", rest, flags=re.I)[:80]  # "el Audi en holograma" -> "Audi"
+
+
+def holo_surprise(text: str) -> bool:
+    return bool(_SURPRISE.search(text))
 
 
 _holo_bg = {"busy": False}
@@ -567,16 +593,25 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
     if _holo_bg["busy"]:
         return "Todavía estoy modelando el anterior, señor." if es else "I'm still modeling the last one, sir."
     _holo_offer.clear()
-    what = holo_subject(text)
+    surprise = holo_surprise(text)
+    what = "" if surprise else holo_subject(text)
     name = what.title() if what.islower() else what
-    quick = bool(what) and not re.search(r"gr[aá]fic|chart|graph|diagram|datos|\bdata\b|estad[ií]st|ventas|gastos|sales", text, re.I)
+    shown = {i.get("query") for i in holo._index()[:12]}  # a surprise isn't something he just saw
+    picks = [p for p in random.sample(HOLO_SURPRISES, len(HOLO_SURPRISES)) if p[1].lower() not in shown][:4] if surprise else []
+    if surprise and not picks:
+        picks = random.sample(HOLO_SURPRISES, 4)
+    quick = (bool(what) or surprise) and not re.search(r"gr[aá]fic|chart|graph|diagram|datos|\bdata\b|estad[ií]st|ventas|gastos|sales", text, re.I)
     if not quick:  # a chart or a diagram: only the worker can make it
         _holo_bg["busy"] = True
         _in_thread(lambda: _holo_agent(text, "", es, say_es, tell))
         return "Lo armo y le aviso, señor." if es else "Building it now, sir. I'll let you know."
     _holo_bg["busy"] = True
-    ready = (lambda es_: f"Listo, señor: {name}." if es_ else f"There you go, sir: {name}.")
-    nothing = (lambda es_: f"No encontré un modelo real de {name}, señor. ¿Lo modelo yo? Gasta bastantes tokens." if es_
+    said = {"es": name, "en": name}
+    ready = (lambda es_: (f"Listo, señor: {said['es']}." if es_ else f"There you go, sir: {said['en']}.") if not surprise else
+             (f"Le elegí {said['es']}, señor." if es_ else f"I picked {said['en']} for you, sir."))
+    nothing = (lambda es_: ("No pude traerle una sorpresa ahora, señor. Dígame qué quiere ver." if es_ else
+                            "I couldn't get you a surprise right now, sir. Tell me what you'd like to see.")) if surprise else \
+        (lambda es_: f"No encontré un modelo real de {name}, señor. ¿Lo modelo yo? Gasta bastantes tokens." if es_
                else f"I found no real model of {name}, sir. Shall I build one? It takes quite a few tokens.")
     first: dict = {"answered": False, "found": None}
     lock, decided = threading.Lock(), threading.Event()
@@ -585,15 +620,20 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
         try:
             before = holo.newest()
             got: dict = {}
-            for q in holo_queries(what):  # real model: no agent, no tokens
-                got = holo.find(q, strict=True)
+            for es_name, en_name in (picks or [(what, what)]):
+                for q in holo_queries(en_name):  # real model: no agent, no tokens
+                    got = holo.find(q, strict=True)
+                    if got.get("entry") or got.get("error") == "NO_TOKEN":
+                        break
                 if got.get("entry") or got.get("error") == "NO_TOKEN":
+                    if picks:
+                        said.update(es=es_name, en=en_name)
                     break
             entry = got.get("entry")
             if entry:  # the view picks it up in ~1 s: he's told now, while it loads, not after it confirms
                 open_holo()
                 holo.spent(before, {"input": 0, "output": 0, "total": 0})
-            else:
+            elif not surprise:  # (a surprise that found nothing isn't worth tokens: he just hears so)
                 _holo_offer.update(text=text, at=time.time())
             with lock:
                 late, first["found"] = first["answered"], bool(entry)
