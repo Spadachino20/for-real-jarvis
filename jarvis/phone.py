@@ -199,6 +199,24 @@ def holo_gallery() -> list[dict]:
     return out[:12]
 
 
+def holo_link(uid: str) -> tuple[bool, str]:
+    """Sketchfab's download links for one model, so the phone draws it as the same hologram as the PC's Holo view.
+    The links are signed and last a few minutes; the token itself never leaves the PC."""
+    import json
+    import re
+    if not re.fullmatch(r"[0-9a-f]{32}", uid or ""):
+        return False, "bad model id"
+    token = str(settings.load().get("sketchfab_token") or "").strip()
+    if not token:
+        return False, "no sketchfab_token in data\\settings.json"
+    import httpx
+    r = httpx.get(f"https://api.sketchfab.com/v3/models/{uid}/download", headers={"Authorization": f"Token {token}"}, timeout=20)
+    if r.status_code >= 400:
+        return False, f"Sketchfab {r.status_code}"
+    d = r.json()
+    return True, json.dumps({k: {"url": d[k]["url"], "size": d[k].get("size") or 0} for k in ("glb", "gltf") if (d.get(k) or {}).get("url")})
+
+
 def holo_show(uid: str) -> tuple[bool, str]:
     """The phone's "show it on the PC": that exact Sketchfab model into the panel's Holo view. No agent, no tokens."""
     import re
@@ -296,6 +314,8 @@ def action(name: str, value: str = "") -> tuple[bool, str]:
         return True, reminders.main(["remove", str(value)])
     if name == "holo":
         return holo_show(value.strip())
+    if name == "holo_link":
+        return holo_link(value.strip())
     if name == "restart_agent":
         err = panel.control("restart_agent", "")
         return err is None, err or "ok"
