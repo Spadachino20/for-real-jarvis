@@ -104,9 +104,10 @@ cd for-real-jarvis
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-The installer finds your agent, sets up Python and the voice, copies 4 skills into your agent
-(`jarvis-pc`, `jarvis-modes`, `jarvis-personalize`, `jarvis-reminders`) and puts a **JARVIS** shortcut with the
+The installer finds your agent, sets up Python and the voice, copies 5 skills into your agent
+(`jarvis-pc`, `jarvis-modes`, `jarvis-personalize`, `jarvis-reminders`, `jarvis-holo`) and puts a **JARVIS** shortcut with the
 orb on your desktop. It asks before changing anything in your agent's config, and you can run it again any time.
+No torch: the libraries are ~160 MB, plus the voice (~120 MB) and Whisper the first time he listens.
 
 ## First steps
 
@@ -229,6 +230,7 @@ Gemini's free tier may use what it sees to improve its models, so don't leave it
 | "Where were we?" | back to your last window and request |
 | "How's my PC?" | CPU, GPU and RAM in one line, instantly |
 | "Show me the most played games on Steam" | a table in the panel's Show section; he only says one line |
+| "Make me a hologram of a Toyota Corolla", "a 3D chart of my expenses" | a 3D hologram in the panel's Holo tab that you turn with the mouse (real models from Sketchfab with a free `sketchfab_token`, or one he builds) |
 | "Send me my reminders on WhatsApp" | to your own chat, complete, no confirmation (`whatsapp_me`, OpenClaw on) |
 | "Put a Christmas playlist on YouTube Music" | finds one and plays it in your installed YouTube Music app |
 | "Press play", "open my X" when the first try fails | it looks for the app or shortcut (`apps`), presses buttons by their text (`click`) and keys (`keys`) |
@@ -242,7 +244,20 @@ Gemini's free tier may use what it sees to improve its models, so don't leave it
 
 `http://127.0.0.1:18790` (right-click the orb → Open panel). Sections: **Home** (orb, summary, modes), **Control** (switch model, music, quick actions, switches),
 **Chat** (the same conversation as the orb), **Modes**, **Tokens** (30 days, per day, session and model),
-**Automations** (run / pause), **Sessions**, **PC** and **Logs**.
+**Automations** (run / pause), **Sessions**, **PC**, **Holo** (holograms you turn with the mouse), **Hardware** and **Logs**.
+
+**Hardware** shows temperatures, lets you set each fan's speed and changes your RGB, through two free programs:
+[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (run it as administrator and turn on
+*Options → Remote Web Server → Run*) and [OpenRGB](https://openrgb.org) (*SDK Server → Start Server*). Without them the
+section just tells you how. JARVIS never sets a fan below `hardware.fan_min` (30 %), and if the CPU reaches
+`hardware.fan_guard_c` (85 °C) or the sensors go quiet for 30 s, every fan goes back to automatic. Your brand's own app
+(Armoury Crate / Aura, Fan Xpert, iCUE…) drives the same chips and overwrites these changes: close it if you want JARVIS in
+charge. By voice: *"what's the CPU temperature"*, *"set the RGB to red"*, *"fans to 50 percent"*, *"fans on automatic"*.
+Closing JARVIS (or a crash) gives every fan back to automatic. Safety when you install them: use recent versions (they
+ship the PawnIO driver; old ones use WinRing0, which Windows Defender flags), turn on LHM's web server authentication
+(user in `hardware.lhm_user`; LHM 0.9.x changes its password on every restart, so point `hardware.lhm_config` at its
+`LibreHardwareMonitor.config` and JARVIS reads it there) and block ports 8085 and 6742 in the firewall, because LHM
+listens on your whole network even when told 127.0.0.1, and leave RAM out of OpenRGB unless it's on its supported list.
 
 Tokens, Automations, Sessions and Logs come from the OpenClaw gateway; with Hermes those sections say so.
 The panel only answers on this PC, and its buttons need a key that changes on every start, so no website
@@ -283,7 +298,7 @@ you visit can press them.
 | `gestures` | `false` | webcam hand gestures, trained on your own hands (see below) |
 | `fast_wake` / `wake_threshold` | `true` / `0.5` | beep ~0.2 s after "Hey Jarvis" (openWakeWord) instead of after the transcription |
 | `trust_wake` | `true` | when the beep already fired in a phrase but Parakeet loses "Jarvis" in the full transcription, he keeps the phrase instead of going back to sleep; `false` = the stricter old check |
-| `whisper_model` | `"small"` | **On a laptop:** `"base"` (~120 MB, ~0.7 s per phrase) instead of `"small"` (~260 MB, ~1.9 s). On the CPU, Whisper runs without torch (~270 MB less); `"stt": "parakeet"` is ~10x faster but takes ~850 MB |
+| `whisper_model` | `"small"` | **On a laptop:** `"base"` (~120 MB, ~0.7 s per phrase) instead of `"small"` (~260 MB, ~1.9 s). Whisper and Parakeet run without torch (CPU or NVIDIA); `"stt": "parakeet"` is ~10x faster but takes ~850 MB |
 | `onset_min_rms` | `0.012` | how loud "Jarvis" must start for the fast beep; raise it if a noisy room wakes him |
 | `copilot_voice` | `"jarvis"` | `"gemini"` uses Gemini's own voice: ~2 s faster, but it's not JARVIS's |
 | `copilot_model` / `copilot_gemini_voice` | `"gemini-4-live"` / `"Charon"` | the Live model and its voice |
@@ -333,6 +348,8 @@ jarvis/
   gateway.py    OpenClaw gateway client (WebSocket RPC) for tokens, automations, sessions and logs
 skills/         what your agent learns: PC control, modes, personalization, reminders
 install.ps1     the one-step installer
+requirements*.txt  what pip installs: requirements.txt, then requirements-nodeps.txt with --no-deps (keeps torch out);
+                   requirements-torch.txt is optional and not needed
 ```
 
 ## License

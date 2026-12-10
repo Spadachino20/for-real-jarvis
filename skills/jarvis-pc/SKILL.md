@@ -26,6 +26,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "{{JARVIS_HOME}}\skills\jarv
 | "play music", "resume" / "pause" | `music play` / `music pause` (not a toggle: pause stays paused) |
 | "next" / "previous" / "what's playing?" | `music next` / `music previous` / `music status` |
 | "turn it up / down", "mute" | `volume up` / `volume down` (5 steps = 10 %; add a number for more), `volume mute` |
+| fans, RGB lights, PC temperatures ("case fans to 40", "RGB blue", "how hot is the CPU") | not pc.ps1: `"{{JARVIS_HOME}}\.venv\Scripts\python.exe" "{{JARVIS_HOME}}\jarvis\hardware.py" "<the user's words>"` (the running JARVIS applies it and keeps its safety limits; never drive LibreHardwareMonitor / OpenRGB yourself, a fan set from another process goes back to automatic when it exits) |
 | "find the file X" | `find X` → paths (Windows index, ~1 s); then `open <path>` |
 | "send me … on WhatsApp", "WhatsApp me a summary" | `whatsapp-me '<text>'` → to his own chat (needs OpenClaw on), ~1 s; `\n` for each new line, all the details he asked for. Use this, not your own message tool, for his own chat: it's faster and keeps your conversation resumable |
 | "go back to the light house", "volvé a la casa liviana", "cerrá OpenClaw" / "mudate a OpenClaw" | `house light` / `house big` → the orb really moves you (you can't do it any other way). Never say you "passed it to the orb" without running this; after `house light`, answer in one short line: OpenClaw closes a few seconds later |
@@ -40,6 +41,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "{{JARVIS_HOME}}\skills\jarv
 | "type: …", "dictate: …" | `type '<text>'` → pasted where the cursor is; the clipboard is restored |
 | check something on screen | `screenshot` → then look at the image file it returns |
 | "work mode", "let's play X", any of the user's modes | `modes` to list them, `mode <id>` to run one |
+| "make a hologram / 3D model / 3D chart of X" | `holo 'X in English'` or `holo-file`: see the jarvis-holo skill |
 
 ## Figure it out (never "I can't" after one try)
 

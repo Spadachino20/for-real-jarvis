@@ -131,6 +131,9 @@ def app(with_voice: bool) -> None:
             if parts["ears"]:
                 parts["ears"].speak(summary)
 
+    from . import panel as _panel
+    _panel.announce["done"] = finished  # a hologram asked for in the panel's chat is announced out loud too
+
     def said(text: str) -> None:
         """Speak one line when JARVIS is free (the rest is on screen)."""
         with turn:
@@ -158,7 +161,7 @@ def app(with_voice: bool) -> None:
                 time.sleep(0.3)
             t0 = time.time()
             from .house import move_reply
-            from .panel import show_reply, background_reply, message_reply, metrics_reply, mode_reply, open_reply, remember, where_reply
+            from .panel import show_reply, holo_reply, background_reply, message_reply, metrics_reply, mode_reply, open_reply, remember, where_reply
             spoken = "en" if voice and settings.load()["speak_english"] else lang  # local replies in the language he speaks
             from . import copilot
             if copilot.active():  # typed in the orb's chat while it watches
@@ -167,7 +170,7 @@ def app(with_voice: bool) -> None:
                 return
             if not (reply := where_reply(text, spoken)):
                 remember(text)
-            if reply or (reply := copilot.reply(text, spoken, said, parts["ears"]) or quick_reply(text, spoken) or move_reply(text, spoken) or mode_reply(text, spoken) or open_reply(text, spoken) or metrics_reply(text, spoken) or message_reply(text, spoken) or show_reply(text, spoken, said) or background_reply(text, spoken, finished)):  # modes run here, not through the agent: instant and reliable
+            if reply or (reply := copilot.reply(text, spoken, said, parts["ears"]) or quick_reply(text, spoken) or move_reply(text, spoken) or mode_reply(text, spoken) or open_reply(text, spoken) or metrics_reply(text, spoken) or message_reply(text, spoken) or holo_reply(text, spoken, finished) or show_reply(text, spoken, said) or background_reply(text, spoken, finished)):  # modes run here, not through the agent: instant and reliable
                 orb.show("JARVIS", reply)
                 from . import brain
                 brain.local_turn(text, reply)  # so "?" or "no, te pregunté otra cosa" next reaches an agent that knows what just happened

@@ -103,9 +103,10 @@ cd for-real-jarvis
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-El instalador encuentra tu agente, prepara Python y la voz, copia 4 skills a tu agente
-(`jarvis-pc`, `jarvis-modes`, `jarvis-personalize`, `jarvis-reminders`) y pone un acceso directo **JARVIS** con el
+El instalador encuentra tu agente, prepara Python y la voz, copia 5 skills a tu agente
+(`jarvis-pc`, `jarvis-modes`, `jarvis-personalize`, `jarvis-reminders`, `jarvis-holo`) y pone un acceso directo **JARVIS** con el
 orbe en tu escritorio. Pregunta antes de cambiar algo en la configuración de tu agente, y lo podés volver a correr cuando quieras.
+Sin torch: las librerías pesan ~160 MB, más la voz (~120 MB) y Whisper la primera vez que escucha.
 
 ## Primeros pasos
 
@@ -227,6 +228,7 @@ Gemini gratis puede usar lo que ve para mejorar sus modelos, así que no lo deje
 | "Modo trabajo", "juguemos F1" | tus modos |
 | "¿En qué estábamos?" | vuelve a tu última ventana y pedido |
 | "Mostrame los juegos más jugados en Steam" | una tabla en la sección Mostrar del panel; él solo dice una línea |
+| "Haceme un holograma de un Toyota Corolla", "un gráfico 3D de mis gastos" | un holograma 3D en la pestaña Holo del panel que girás con el mouse (modelos reales de Sketchfab con un `sketchfab_token` gratis, o uno que arma él) |
 | "Mandame mis recordatorios por WhatsApp" | a tu propio chat, completos, sin confirmar (`whatsapp_me`, con OpenClaw) |
 | "Poné una playlist navideña en YouTube Music" | busca una y la pone en tu app de YouTube Music |
 | "Dale play", "abrí mi X" cuando el primer intento falla | busca la app o el acceso directo (`apps`), aprieta botones por su texto (`click`) y teclas (`keys`) |
@@ -240,7 +242,20 @@ Gemini gratis puede usar lo que ve para mejorar sus modelos, así que no lo deje
 
 `http://127.0.0.1:18790` (clic derecho en el orbe → Abrir panel). Secciones: **Inicio** (orbe, resumen, modos), **Control** (cambiar de modelo, música, acciones rápidas, interruptores),
 **Chat** (la misma conversación que el orbe), **Modos**, **Tokens** (30 días, por día, sesión y modelo),
-**Automatizaciones** (correr / pausar), **Sesiones**, **PC** y **Logs**.
+**Automatizaciones** (correr / pausar), **Sesiones**, **PC**, **Holo** (hologramas que girás con el mouse), **Hardware** y **Logs**.
+
+**Hardware** muestra las temperaturas, te deja elegir la velocidad de cada ventilador y cambia tu RGB, con dos programas gratis:
+[LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (abrilo como administrador y activá
+*Options → Remote Web Server → Run*) y [OpenRGB](https://openrgb.org) (*SDK Server → Start Server*). Sin ellos la sección
+te explica cómo. JARVIS nunca pone un ventilador por debajo de `hardware.fan_min` (30 %), y si la CPU llega a
+`hardware.fan_guard_c` (85 °C) o los sensores dejan de responder 30 s, todos los ventiladores vuelven a automático. La app de
+tu marca (Armoury Crate / Aura, Fan Xpert, iCUE…) maneja los mismos chips y pisa estos cambios: cerrala si querés que mande
+JARVIS. Por voz: *"qué temperatura tiene la CPU"*, *"poné el RGB en rojo"*, *"ventiladores al 50 por ciento"*, *"ventiladores en automático"*.
+Cerrar JARVIS (o que se caiga) devuelve todos los ventiladores a automático. Seguridad al instalarlos: usá versiones nuevas
+(traen el driver PawnIO; las viejas usan WinRing0, que Windows Defender marca), activá la autenticación del servidor web de
+LHM (usuario en `hardware.lhm_user`; LHM 0.9.x cambia su contraseña en cada reinicio, así que poné en `hardware.lhm_config`
+la ruta de su `LibreHardwareMonitor.config` y JARVIS la lee de ahí) y bloqueá los puertos 8085 y 6742 en el firewall,
+porque LHM escucha en toda tu red aunque le pidas 127.0.0.1, y dejá la RAM fuera de OpenRGB salvo que esté en su lista de compatibles.
 
 Tokens, Automatizaciones, Sesiones y Logs vienen del gateway de OpenClaw; con Hermes esas secciones lo avisan.
 El panel solo responde en esta PC, y sus botones necesitan una clave que cambia en cada arranque, así que ninguna
@@ -262,7 +277,7 @@ el [README en inglés](README.md#settings); las más usadas:
 | `interruptible` | `true` | ponelo en `false` si usás parlantes en vez de auriculares |
 | `alerts` / `welcome_back` | `true` | alertas de la PC en voz alta / "bienvenido de vuelta" tras 10 min fuera |
 | `open_mic` | `false` | sin palabra de activación: solo órdenes que él puede hacer ("abrí Forza") y seguimientos de lo que acaba de decir |
-| `whisper_model` | `"small"` | **En una laptop:** `"base"` (~120 MB, ~0,7 s por frase) en vez de `"small"` (~260 MB, ~1,9 s) |
+| `whisper_model` | `"small"` | **En una laptop:** `"base"` (~120 MB, ~0,7 s por frase) en vez de `"small"` (~260 MB, ~1,9 s). Whisper y Parakeet andan sin torch (CPU o NVIDIA) |
 | `onset_min_rms` | `0.012` | qué tan fuerte tiene que empezar "Jarvis" para el bip rápido; subilo si el ruido lo despierta |
 | `copilot_voice` | `"jarvis"` | `"gemini"` usa la voz propia de Gemini: ~2 s más rápido, pero no es la de JARVIS |
 | `copilot_model` / `copilot_gemini_voice` | `"gemini-4-live"` / `"Charon"` | el modelo Live y su voz |
@@ -312,6 +327,8 @@ jarvis/
   copilot.py    modo copiloto (Gemini Live por websocket: pantalla + micrófono entran, sale la voz de JARVIS)
 skills/         lo que aprende tu agente: control de la PC, modos, personalización, recordatorios
 install.ps1     el instalador de un solo paso
+requirements*.txt  lo que instala pip: requirements.txt, después requirements-nodeps.txt con --no-deps (deja torch afuera);
+                   requirements-torch.txt es opcional y no hace falta
 ```
 
 ## Licencia

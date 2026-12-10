@@ -86,9 +86,20 @@ def _messages(content) -> list[dict]:
     return _history[-8:] + [{"role": "user", "content": content}]
 
 
+last = {"user": "", "answer": ""}  # the last exchange, whatever the agent (a hologram chart draws the numbers in it)
+after_answer: list = []  # f(user, answer) after each answer of the conversation (panel: "...y luego armame un holo")
+
+
 def _remember(content, answer: str) -> None:
+    text = content if isinstance(content, str) else content[0]["text"]
+    if answer:
+        last.update(user=re.sub(r"^(?:\[[^\]]*\]\s*)+", "", text)[-600:], answer=answer[-6000:])
+        for f in list(after_answer):
+            try:
+                f(last["user"], answer)
+            except Exception as e:  # noqa: BLE001
+                print("after_answer:", type(e).__name__, e)
     if _agent()["kind"] != "openclaw" and answer:
-        text = content if isinstance(content, str) else content[0]["text"]
         _history.extend([{"role": "user", "content": text}, {"role": "assistant", "content": answer}])
 
 
@@ -179,6 +190,8 @@ class ClaudeCLI:
         threading.Thread(target=_keep_memory, daemon=True).start()
 
     def renew(self) -> None:
+        while subagents_busy():  # killing claude now would kill the research it launched in the background
+            time.sleep(30)
         with self.lock:
             self.stop()
             self._put_away(settings.DATA / "light-session.txt")
@@ -253,6 +266,15 @@ class ClaudeCLI:
             threading.Thread(target=self.renew, daemon=True).start()
 
 
+def subagents_busy(quiet: int = 120) -> bool:
+    """A background agent the light house launched (Claude Code's Agent tool) is still writing its transcript."""
+    sid = settings.DATA / "light-session.txt"
+    sid = sid.read_text().strip() if sid.exists() else ""
+    now = time.time()
+    return bool(sid) and any(now - f.stat().st_mtime < quiet
+                             for f in (Path.home() / ".claude" / "projects").glob(f"*/{sid}/subagents/*.jsonl"))
+
+
 TALKS = settings.DATA / "talks"  # what you two said, one file per day (only on this PC)
 # worth the bigger model (agent.model_hard): thinking, not doing
 _HARD = re.compile(r"\b(?:anali[zc]\w*|compar[aáeo]\w*|investig\w*|planific\w*|estrategia|pens[aá] bien|piensa bien|a fondo|paso a paso|pros y contras|"
@@ -276,6 +298,8 @@ def _claude(a: dict) -> list[str]:
     if not a.get("full_claude"):
         allowed = [{"serverUrl": u} for u in a.get("connectors") or []]  # claude.ai connectors by URL (a name lets none in); none by default
         cmd += ["--setting-sources", "project,local"] + ([] if allowed else ["--strict-mcp-config"])
+        # only the tools he uses: the rest (tasks, cron, plan mode, skills...) cost ~24k tokens on every new conversation
+        cmd += ["--tools", a.get("tools") or "Bash,PowerShell,Read,Edit,Write,Glob,Grep,WebSearch,WebFetch,Agent,ToolSearch"]
         if allowed:
             conf["allowedMcpServers"] = allowed
     return cmd + ["--settings", json.dumps(conf)]
@@ -320,26 +344,151 @@ def _warm_cli() -> None:
             _cli._start()
 
 
-def ask(content, timeout: int = 300, session: str | None = None) -> str:
-    """session: another conversation of your agent (background tasks), so the main one stays free."""
+SIDE_TOKENS = settings.DATA / "tokens-side.json"  # the orb's own one-shot tasks leave no transcript: counted here, by day
+_side_lock = threading.Lock()
+
+
+def count_side(used: dict) -> None:
+    if not used:
+        return
+    with _side_lock:
+        try:
+            days = json.loads(SIDE_TOKENS.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            days = {}
+        day = days.setdefault(time.strftime("%Y-%m-%d"), {"input": 0, "output": 0, "cached": 0, "calls": 0})
+        for k in ("input", "output", "cached"):
+            day[k] += used.get(k, 0)
+        day["calls"] += 1
+        SIDE_TOKENS.write_text(json.dumps(dict(sorted(days.items())[-30:])), encoding="utf-8")
+
+
+def tokens_today() -> dict:
+    """Today's tokens by where they went: the conversation (both houses: OpenClaw's claude runs in the same folder),
+    agents he launched himself, and the orb's own tasks. input counts cached reads too; "cached" is that part (cheap)."""
+    a = _agent()
+    folder = re.sub(r"[^A-Za-z0-9]", "-", str(a.get("workspace") or ""))
+    out = {k: {"input": 0, "output": 0, "cached": 0, "calls": 0} for k in ("talk", "agents")}
+    models: dict[str, int] = {}
+    day, start = time.strftime("%Y-%m-%d"), time.mktime(time.strptime(time.strftime("%Y-%m-%d"), "%Y-%m-%d"))
+    utc_day = time.strftime("%Y-%m-%dT%H", time.gmtime(start))  # transcripts stamp in UTC: today from local midnight
+    root = Path.home() / ".claude" / "projects" / folder
+    seen: set = set()
+    for f in list(root.glob("*.jsonl")) + list(root.glob("*/subagents/*.jsonl")) if folder else []:
+        if f.stat().st_mtime < start:
+            continue
+        bucket = out["agents" if f.parent.name == "subagents" else "talk"]
+        with open(f, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if '"usage"' not in line or '"assistant"' not in line:
+                    continue
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                if (o.get("timestamp") or "") < utc_day:
+                    continue
+                m = o.get("message") or {}
+                if m.get("id") in seen:  # one line per content block, the same usage on each
+                    continue
+                seen.add(m.get("id"))
+                u = m.get("usage") or {}
+                cached = u.get("cache_read_input_tokens") or 0
+                inp = (u.get("input_tokens") or 0) + cached + (u.get("cache_creation_input_tokens") or 0)
+                if not inp:
+                    continue
+                bucket["input"] += inp
+                bucket["output"] += u.get("output_tokens") or 0
+                bucket["cached"] += cached
+                bucket["calls"] += 1
+                name = str(m.get("model") or "?").replace("claude-", "").split("-")[0]
+                models[name] = models.get(name, 0) + inp - cached + (u.get("output_tokens") or 0)
+    try:
+        out["tasks"] = json.loads(SIDE_TOKENS.read_text(encoding="utf-8")).get(day) or {}
+    except (OSError, ValueError):
+        out["tasks"] = {}
+    out["models"] = models
+    return out
+
+
+def tokens_of(data: dict) -> dict:
+    """{"input", "output", "total"} from a claude -p JSON result or an OpenAI-style "usage" (cached input counts as input)."""
+    per = (data.get("modelUsage") or {}).values()
+    if per:
+        i = sum((m.get("inputTokens") or 0) + (m.get("cacheReadInputTokens") or 0) + (m.get("cacheCreationInputTokens") or 0) for m in per)
+        o = sum(m.get("outputTokens") or 0 for m in per)
+        c = sum(m.get("cacheReadInputTokens") or 0 for m in per)
+    else:
+        u = data.get("usage") or {}
+        i = (u.get("input_tokens") or u.get("prompt_tokens") or 0) + (u.get("cache_read_input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0)
+        o = u.get("output_tokens") or u.get("completion_tokens") or 0
+        c = u.get("cache_read_input_tokens") or (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+    return {"input": int(i), "output": int(o), "total": int(i + o), "cached": int(c)} if i or o else {}
+
+
+def ask(content, timeout: int = 300, session: str | None = None, usage: dict | None = None, about: str | None = None,
+        workdir: str | None = None, max_turns: int | None = None) -> str:
+    """session: another conversation of your agent (background tasks), so the main one stays free.
+    usage: a dict that gets the tokens the answer took ({"input", "output", "total"}) when the agent says.
+    about: his own words, to pick the model by (a task's instructions saying "compare" aren't him asking for a hard one).
+    workdir: claude-cli side tasks run there instead of his workspace (a light folder: SOUL, MEMORY and the rest are
+    read again at every step, ~25k tokens each time)."""
     import httpx
     a = _agent()
     if a["kind"] == "claude-cli":
         if session:  # a side task: its own one-shot claude, the main one stays free
             text = content if isinstance(content, str) else content[0]["text"]
             import os
-            r = subprocess.run(_claude(a) + ["--no-session-persistence", "--model", _model(a, text if session != "memory" else "")], input=text,
-                               cwd=a.get("workspace") or None, capture_output=True, env={**os.environ, "JARVIS_SIDE_TASK": "1"},
+            fmt = ["--output-format", "json"] + (["--max-turns", str(max_turns)] if max_turns else [])  # json: its tokens get counted
+            r = subprocess.run(_claude(a) + fmt + ["--no-session-persistence", "--model", _model(a, (about if about is not None else text) if session != "memory" else "")], input=text,
+                               cwd=workdir or a.get("workspace") or None, capture_output=True, env={**os.environ, "JARVIS_SIDE_TASK": "1"},
                                text=True, encoding="utf-8", timeout=timeout,
                                creationflags=subprocess.CREATE_NO_WINDOW)
-            return r.stdout.strip()
-        return "".join(_cli.stream(content)).strip()
+            try:
+                data = json.loads(r.stdout)
+            except ValueError:
+                return r.stdout.strip()
+            used = tokens_of(data)
+            count_side(used)
+            if usage is not None:
+                usage.update(used)
+            return str(data.get("result") or "").strip()
+        answer = "".join(_cli.stream(content)).strip()
+        _remember(content, answer)
+        return answer
     r = httpx.post(a["url"].rstrip("/") + "/v1/chat/completions", timeout=timeout, headers=_headers(session),
                    json={"model": a["model"], "messages": _messages(content)})
     r.raise_for_status()
+    if usage is not None:
+        usage.update(tokens_of(r.json()))
     answer = (r.json()["choices"][0]["message"]["content"] or "").strip()
-    _remember(content, answer)
+    if not session:  # a side task (memory, quick data...) isn't part of the conversation
+        _remember(content, answer)
     return answer
+
+
+def quick(prompt: str, usage: dict | None = None, timeout: int = 60) -> str:
+    """One small question with no tools, no workspace and no history (data for a chart): ~3.5k tokens and ~3 s on
+    claude-cli (measured), against ~140k for an agent run. Other agents: a side conversation."""
+    a = _agent()
+    if a["kind"] != "claude-cli":
+        return ask(prompt, timeout=timeout, session=side("quick"), usage=usage)
+    import os
+    import shutil
+    empty = settings.DATA / "quick"  # no CLAUDE.md here: nothing extra is read
+    empty.mkdir(parents=True, exist_ok=True)
+    cmd = [shutil.which("claude") or "claude", "-p", "--tools", "", "--system-prompt", "Answer with JSON only.",
+           "--disable-slash-commands", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
+           "--output-format", "json", "--model", "claude-haiku-5-5", "--max-turns", "1"]
+    r = subprocess.run(cmd, input=prompt, cwd=empty, capture_output=True, text=True, encoding="utf-8", timeout=timeout,
+                       env={**os.environ, "JARVIS_SIDE_TASK": "1"}, creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        data = json.loads(r.stdout)
+    except ValueError:
+        return r.stdout.strip()
+    if usage is not None:
+        usage.update(tokens_of(data))
+    return str(data.get("result") or "").strip()
 
 
 def ask_stream(content, timeout: int = 300):
@@ -347,7 +496,10 @@ def ask_stream(content, timeout: int = 300):
     import httpx
     a, parts = _agent(), []
     if a["kind"] == "claude-cli":
-        yield from _cli.stream(content)
+        for part in _cli.stream(content):
+            parts.append(part)
+            yield part
+        _remember(content, "".join(parts))
         return
     with httpx.stream("POST", a["url"].rstrip("/") + "/v1/chat/completions", timeout=timeout, headers=_headers(),
                       json={"model": a["model"], "stream": True, "messages": _messages(content)}) as r:

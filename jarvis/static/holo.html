@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="__LANG__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Holo · __NAME__</title>
+<link rel="icon" href="/static/orb.ico" sizes="any">
+<style>
+  :root { --cyan: __COLOR__; --bg: #05090f; --text: #e6f1ff; --soft: #8ea3bd; --dim: #4d6079; --line: #15233a; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body { background: radial-gradient(ellipse 70% 60% at 50% 62%, color-mix(in srgb, var(--cyan) 9%, #07111c) 0%, #05090f 55%, #020407 100%);
+         color: var(--text); font: 13px/1.45 "Segoe UI", system-ui, sans-serif; user-select: none; }
+  canvas { display: block; outline: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  .hud { position: fixed; pointer-events: none; }
+  .corner { width: 26px; height: 26px; border: 0 solid color-mix(in srgb, var(--cyan) 55%, transparent); }
+  .tl { top: 14px; left: 14px; border-top-width: 1px; border-left-width: 1px; }
+  .tr { top: 14px; right: 14px; border-top-width: 1px; border-right-width: 1px; }
+  .bl { bottom: 14px; left: 14px; border-bottom-width: 1px; border-left-width: 1px; }
+  .br { bottom: 14px; right: 14px; border-bottom-width: 1px; border-right-width: 1px; }
+  #info { top: 26px; left: 30px; max-width: min(520px, 60vw); }
+  #info small { font: 600 10px "Segoe UI Semibold", sans-serif; letter-spacing: .28em; color: var(--cyan); opacity: .8; }
+  #title { font: 600 22px "Segoe UI Semibold", sans-serif; letter-spacing: .04em; margin: 4px 0 2px;
+           text-shadow: 0 0 18px color-mix(in srgb, var(--cyan) 50%, transparent); }
+  #meta { color: var(--soft); font-size: 12px; }
+  #meta a { color: var(--cyan); pointer-events: auto; text-decoration: none; }
+  #stats { top: 30px; right: 34px; text-align: right; font: 11px/1.7 Consolas, "Cascadia Mono", monospace; color: var(--dim); }
+  #stats b { color: var(--soft); font-weight: 400; }
+  #hint { bottom: 30px; left: 30px; color: var(--dim); font-size: 12px; white-space: nowrap; }
+  @media (max-width: 1050px) { #hint { display: none; } }
+  #msg { top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; color: var(--soft); max-width: 460px; font-size: 14px; }
+  #msg b { display: block; font: 600 12px "Segoe UI Semibold", sans-serif; letter-spacing: .24em; color: var(--cyan); margin-bottom: 8px; }
+  #msg.err b { color: #ff5d6c; }
+  .tools { position: fixed; right: 30px; bottom: 26px; display: flex; gap: 6px; }
+  .tools button { background: color-mix(in srgb, var(--cyan) 7%, #07101a); border: 1px solid color-mix(in srgb, var(--cyan) 25%, transparent);
+                  color: var(--soft); border-radius: 7px; padding: 5px 10px; font: 12px "Segoe UI", sans-serif; cursor: pointer; }
+  .tools button:hover { color: var(--text); border-color: color-mix(in srgb, var(--cyan) 55%, transparent); }
+  .tools button[aria-pressed="true"] { color: var(--text); border-color: var(--cyan); box-shadow: 0 0 10px color-mix(in srgb, var(--cyan) 35%, transparent); }
+  #gallery { position: fixed; right: 30px; bottom: 64px; width: 280px; max-height: 60vh; overflow-y: auto; display: none;
+             background: color-mix(in srgb, #05090f 88%, transparent); border: 1px solid var(--line); border-radius: 10px; padding: 6px; backdrop-filter: blur(6px); }
+  #gallery.on { display: block; }
+  #gallery button { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--soft); padding: 7px 9px; border-radius: 6px; cursor: pointer; font: 13px "Segoe UI", sans-serif; }
+  #gallery button:hover, #gallery button.on { background: color-mix(in srgb, var(--cyan) 10%, transparent); color: var(--text); }
+  #gallery small { display: block; color: var(--dim); font-size: 11px; }
+</style>
+<script type="importmap">{"imports": {"three": "/static/three/three-holo.js"}}</script>
+</head>
+<body>
+<div class="hud corner tl"></div><div class="hud corner tr"></div><div class="hud corner bl"></div><div class="hud corner br"></div>
+<div class="hud" id="info"><small>HOLO · __SHORT__</small><div id="title"></div><div id="meta"></div></div>
+<div class="hud" id="stats"></div>
+<div class="hud" id="msg"></div>
+<div class="hud" id="hint"></div>
+<div id="gallery"></div>
+<div class="tools">
+  <button id="bSpin" aria-pressed="true"></button>
+  <button id="bXray" aria-pressed="false"></button>
+  <button id="bReset"></button>
+  <button id="bList"></button>
+</div>
+<script type="module">
+import * as THREE from "three";
+import * as KIT from "/static/holo-kit.js";
+const { OrbitControls, GLTFLoader, DRACOLoader, MeshoptDecoder } = THREE;
+
+const KEY = "__KEY__", BOOT = "__BOOT__", ES = document.documentElement.lang === "es";
+const T = ES ? {spin: "Girar", xray: "Rayos X", reset: "Centrar", list: "Galería", hint: "Arrastrá para girar · rueda para acercar · clic derecho para mover · doble clic para centrar",
+               empty: "Pedile un holograma a JARVIS: «mostrame un holograma de un Toyota Corolla».", loading: "Materializando…", error: "No se pudo mostrar",
+               by: "por", built: "Construido por JARVIS", tris: "triángulos", size: "tamaño", tokens: "tokens de ese pedido", none: "Todavía no hay hologramas."}
+             : {spin: "Spin", xray: "X-ray", reset: "Center", list: "Gallery", hint: "Drag to turn · wheel to zoom · right-drag to pan · double-click to center",
+               empty: "Ask JARVIS for a hologram: “show me a hologram of a Toyota Corolla”.", loading: "Materializing…", error: "Couldn't show it",
+               by: "by", built: "Built by JARVIS", tris: "triangles", size: "size", tokens: "tokens for that request", none: "No holograms yet."};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+$("bSpin").textContent = T.spin; $("bXray").textContent = T.xray; $("bReset").textContent = T.reset; $("bList").textContent = T.list; $("hint").textContent = T.hint;
+
+/* ---------- the stage ---------- */
+const COLOR = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue("--cyan").trim() || "#38e1ff");
+const renderer = new THREE.WebGLRenderer({antialias: true, alpha: true, powerPreference: "high-performance"});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setClearColor(0x000000, 0);
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 0.05, 100);
+const controls = new OrbitControls(camera, renderer.domElement);
+Object.assign(controls, {enableDamping: true, dampingFactor: 0.08, autoRotate: true, autoRotateSpeed: 1.1, minDistance: 0.6, maxDistance: 30});
+
+const uni = {uTime: {value: 0}, uReveal: {value: 0}, uLo: {value: 0}, uHi: {value: 1}, uXray: {value: 0}};
+const VERT = `
+  varying vec3 vN; varying vec3 vW;
+  #include <common>
+  #include <skinning_pars_vertex>
+  void main() {
+    #include <skinbase_vertex>
+    #include <beginnormal_vertex>
+    #include <skinnormal_vertex>
+    #include <begin_vertex>
+    #include <skinning_vertex>
+    vec4 w = modelMatrix * vec4(transformed, 1.0);
+    vW = w.xyz; vN = normalize(mat3(modelMatrix) * objectNormal);
+    gl_Position = projectionMatrix * viewMatrix * w;
+  }`;
+const SHADE = `
+  uniform vec3 uColor; uniform float uTime, uReveal, uLo, uHi, uXray, uAlpha;
+  varying vec3 vW;
+  float revealed() {
+    float h = (vW.y - uLo) / max(uHi - uLo, 1e-4);
+    if (h > uReveal) discard;
+    return smoothstep(0.035, 0.0, uReveal - h) * step(uReveal, 1.0);   // the bright scan line while it builds
+  }
+  float scan() { return 0.5 + 0.5 * sin(vW.y * 90.0 - uTime * 3.0); }`;
+function skin(color, alpha) {  // translucent surfaces: bright at the silhouette (fresnel), faint scan lines
+  return new THREE.ShaderMaterial({
+    uniforms: {...uni, uColor: {value: color}, uAlpha: {value: alpha}},
+    vertexShader: VERT,
+    fragmentShader: SHADE + `
+      varying vec3 vN;
+      void main() {
+        float edge = revealed();
+        vec3 n = normalize(vN); vec3 v = normalize(cameraPosition - vW);
+        float f = pow(1.0 - abs(dot(n, v)), 2.2);
+        float a = (0.07 + 0.7 * f + 0.06 * smoothstep(0.55, 1.0, scan()) + 1.2 * edge) * uAlpha * mix(1.0, 0.4, uXray);
+        gl_FragColor = vec4(uColor * (0.55 + 1.1 * f + 2.5 * edge), a);
+      }`,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending});
+}
+function wire(color) {  // the outlines (sharp edges only), on top
+  return new THREE.ShaderMaterial({
+    uniforms: {...uni, uColor: {value: color}, uAlpha: {value: 1}},
+    vertexShader: `varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: SHADE + `void main() { float edge = revealed(); gl_FragColor = vec4(uColor * (1.1 + 2.0 * edge), (0.42 + 0.12 * scan() + edge) * uAlpha * mix(1.0, 0.45, uXray)); }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending});
+}
+const HIDE = new THREE.MeshBasicMaterial({colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2});  // depth only: hides what's inside (off in X-ray)
+
+/* the pedestal: rings, ticks and a soft glow on the floor */
+const base = new THREE.Group(); scene.add(base);
+function ring(r, w, a) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(r, r + w, 128), new THREE.MeshBasicMaterial({color: COLOR, transparent: true, opacity: a, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false}));
+  m.rotation.x = -Math.PI / 2; return m;
+}
+base.add(ring(1.55, 0.012, 0.9), ring(1.72, 0.004, 0.5), ring(1.05, 0.004, 0.35));
+const ticks = new THREE.Group();
+for (let i = 0; i < 72; i++) {
+  const t = new THREE.Mesh(new THREE.PlaneGeometry(0.008, i % 6 ? 0.05 : 0.11), new THREE.MeshBasicMaterial({color: COLOR, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide}));
+  const a = (i / 72) * Math.PI * 2; t.position.set(Math.cos(a) * 1.63, 0, Math.sin(a) * 1.63); t.rotation.set(-Math.PI / 2, 0, -a + Math.PI / 2); ticks.add(t);
+}
+base.add(ticks);
+const arc = new THREE.Mesh(new THREE.RingGeometry(1.8, 1.83, 64, 1, 0, Math.PI * 0.6), new THREE.MeshBasicMaterial({color: COLOR, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide}));
+arc.rotation.x = -Math.PI / 2; base.add(arc);
+const glowTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d");
+  const r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, "rgba(255,255,255,.55)"); r.addColorStop(.5, "rgba(255,255,255,.12)"); r.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.2), new THREE.MeshBasicMaterial({map: glowTex, color: COLOR, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false}));
+floor.rotation.x = -Math.PI / 2; floor.position.y = -0.002; base.add(floor);
+const dust = (() => {  // motes drifting up through the light
+  const n = 260, p = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 1.6; p.set([Math.cos(a) * r, Math.random() * 2.2, Math.sin(a) * r], i * 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(p, 3));
+  return new THREE.Points(g, new THREE.PointsMaterial({color: COLOR, size: 0.012, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false}));
+})();
+scene.add(dust);
+
+/* ---------- a hologram from anything: a glTF scene or the agent's own group ---------- */
+let holo = null, tris = 0, born = 0, home = {pos: new THREE.Vector3(3.4, 1.9, 4.2), target: new THREE.Vector3(0, 0.6, 0)};
+const hides = [];
+function holoify(root) {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  if (box.isEmpty()) throw new Error("the scene is empty (no meshes)");
+  const size = box.getSize(new THREE.Vector3()), fit = 2.4 / Math.max(size.x, size.y, size.z);
+  const center = box.getCenter(new THREE.Vector3());
+  root.position.sub(new THREE.Vector3(center.x, box.min.y, center.z)).multiplyScalar(fit);  // standing on the pedestal, centered
+  root.scale.multiplyScalar(fit);
+  const wrap = new THREE.Group(); wrap.add(root); wrap.updateMatrixWorld(true);
+  tris = 0; hides.length = 0;
+  const meshes = []; root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  const heavy = meshes.reduce((s, o) => s + (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3, 0) > 400000;
+  for (const o of meshes) {
+    const g = o.geometry, tint = o.userData.color ? new THREE.Color(o.userData.color) : COLOR;
+    tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
+    if (!g.attributes.normal) g.computeVertexNormals();
+    o.material = skin(tint, o.userData.alpha ?? 1);
+    o.renderOrder = 2; o.frustumCulled = false;
+    const h = o.clone(false); h.material = HIDE; h.renderOrder = 1; if (o.isSkinnedMesh) h.bind(o.skeleton, o.bindMatrix);
+    o.parent.add(h); hides.push(h);
+    if (!heavy && o.userData.edges !== false) {
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(g, 28), wire(tint)); e.renderOrder = 3; o.add(e);
+    }
+  }
+  root.traverse((o) => {  // the agent's lines and points glow too, sprites (labels) stay as drawn
+    if ((o.isLine || o.isPoints) && !(o.material && o.material.uniforms)) { o.material.color?.set(o.userData.color || COLOR); Object.assign(o.material, {transparent: true, blending: THREE.AdditiveBlending, depthWrite: false}); }
+  });
+  wrap.updateMatrixWorld(true);
+  const b2 = new THREE.Box3().setFromObject(wrap), h2 = b2.getSize(new THREE.Vector3());
+  uni.uLo.value = b2.min.y - 0.01; uni.uHi.value = b2.max.y + 0.01;
+  const span = Math.max(h2.x, h2.y, h2.z), d = Math.max(3.4, span * 2.0);
+  home = {pos: new THREE.Vector3(d * 0.62, Math.max(h2.y * 0.9, d * 0.32), d * 0.78), target: new THREE.Vector3(0, h2.y * 0.42, 0)};
+  return wrap;
+}
+const gltf = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath("/static/three/draco/")).setMeshoptDecoder(MeshoptDecoder);
+const kit = {  // helpers for scenes the agent writes (cars, smooth bodies, wheels, charts, labels): skills/jarvis-holo
+  color: COLOR, car: KIT.car, loft: KIT.loft, onSurface: KIT.onSurface, onEnd: KIT.onEnd, wheel: KIT.wheel, curve: KIT.curve,
+  label(text, {size = 0.12, color} = {}) {
+    const c = document.createElement("canvas"), g = c.getContext("2d"), px = 64;
+    g.font = `600 ${px}px "Segoe UI", sans-serif`; c.width = Math.ceil(g.measureText(text).width) + 24; c.height = px + 24;
+    g.font = `600 ${px}px "Segoe UI", sans-serif`; g.fillStyle = color || "#" + COLOR.getHexString(); g.shadowColor = g.fillStyle; g.shadowBlur = 12;
+    g.textBaseline = "middle"; g.fillText(text, 12, c.height / 2);
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false}));
+    s.scale.set(size * c.width / c.height, size, 1); return s;
+  },
+};
+async function load(item) {
+  const url = "/holo/files/" + item.file.split("/").map(encodeURIComponent).join("/");
+  if (item.kind === "model") return (await gltf.loadAsync(url)).scene;
+  const mod = await import(url + "?n=" + item.n);
+  const build = mod.default || mod.build;
+  if (typeof build !== "function") throw new Error("the module has no default build(THREE, kit) function");
+  const obj = await build(THREE, kit);
+  if (!obj || !obj.isObject3D) throw new Error("build() must return a THREE.Group or another Object3D");
+  return obj;
+}
+let showing = 0, list = [], seen = 0, good = null, snapSeen = null;
+function caption(item) {
+  $("title").textContent = item ? item.title : ""; $("meta").innerHTML = !item ? "" : item.kind === "model"
+    ? `${T.by} ${esc(item.credit)} · ${esc(item.license)} · <a href="${esc(item.url)}" target="_blank" rel="noopener">Sketchfab</a>` : esc(T.built);
+}
+async function show(item, tell) {
+  showing = item.n; $("msg").className = "hud"; $("msg").innerHTML = `<b>${T.loading}</b>`;
+  caption(item); $("stats").textContent = "";
+  drawList();
+  try {
+    const obj = holoify(await load(item));
+    if (showing !== item.n) return;
+    if (holo) scene.remove(holo);
+    holo = obj; good = item; scene.add(holo); born = performance.now(); uni.uReveal.value = 0;
+    camera.position.copy(home.pos); controls.target.copy(home.target); controls.update();
+    $("msg").innerHTML = "";
+    $("stats").innerHTML = `<b>${Math.round(tris).toLocaleString()}</b> ${T.tris}<br>N° <b>${item.n}</b> · ${esc(item.time || "")}` +
+      (item.tokens ? `<br><b>${Number(item.tokens.total).toLocaleString()}</b> ${T.tokens}` : "");
+    if (tell) post({report: item.n, tris: Math.round(tris)});
+  } catch (e) {
+    console.error(e);
+    $("msg").className = "hud err"; $("msg").innerHTML = `<b>${T.error}: ${esc(item.title)}</b>${esc(e.message || e)}`;
+    caption(good); showing = good ? good.n : 0;
+    if (holo) setTimeout(() => { if (showing === good?.n) $("msg").innerHTML = ""; }, 8000);
+    if (tell) post({report: item.n, error: String(e.message || e)});
+  }
+}
+function post(body) {
+  fetch("/api/holo", {method: "POST", headers: {"Content-Type": "application/json", "X-Jarvis-Key": KEY}, body: JSON.stringify(body)})
+    .then((r) => { if (r.status === 403) location.reload(); }).catch(() => {});  // the orb restarted: this page's key is old
+}
+function drawList() {
+  $("gallery").innerHTML = list.length ? list.map((i) => `<button data-n="${i.n}" class="${i.n === showing ? "on" : ""}">${esc(i.title)}<small>${esc(i.time)} · ${i.kind === "model" ? "Sketchfab" : "JARVIS"}</small></button>`).join("")
+    : `<div style="padding:10px;color:var(--dim)">${T.none}</div>`;
+}
+$("gallery").addEventListener("click", (e) => { const b = e.target.closest("button"); const i = b && list.find((x) => x.n === +b.dataset.n); if (i) show(i, false); });
+async function poll() {
+  try {
+    const d = await (await fetch("/api/holo", {cache: "no-store"})).json();
+    if (d.boot && BOOT !== "__" + "BOOT__" && d.boot !== BOOT) { location.reload(); return; }  // the orb restarted: get the new key
+    list = d.list || [];
+    if (d.snapping && d.snap !== snapSeen) { snapSeen = d.snap; setTimeout(snapViews, holo && d.id === seen ? 300 : 4000); }  // asked for pictures
+    if (d.id !== seen) {  // something new: the newest is what was just asked for
+      const first = seen === 0; seen = d.id;
+      const item = list.find((i) => i.n === d.id);
+      if (item) show(item, true);
+      else if (first && d.current) show(d.current, false);
+      else if (!d.current) { $("msg").innerHTML = `<b>HOLO</b>${esc(T.empty)}`; drawList(); }
+    }
+  } catch {}
+  setTimeout(poll, 1200);
+}
+poll();
+
+/* ---------- pictures for the agent: flat side / front / top views (like a blueprint), a 3/4 one, and photo-like ones ---------- */
+function snapViews() {
+  if (!holo) return;
+  const box = new THREE.Box3();  // the thing itself: labels (sprites) floating above would push the cameras away
+  holo.updateMatrixWorld(true); holo.traverse((o) => { if ((o.isMesh || o.isLine) && o.geometry) box.expandByObject(o, false); });
+  if (box.isEmpty()) box.setFromObject(holo);
+  const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+  const w = renderer.domElement.width, h = renderer.domElement.height, aspect = w / h, images = {};
+  const keep = [base.visible, dust.visible]; base.visible = dust.visible = false;
+  const reveal = uni.uReveal.value; uni.uReveal.value = 1.2;
+  const flat = (from, up, a, b) => {  // a, b: the sizes seen across and up
+    const half = Math.max(a / aspect, b) * 0.58, cam = new THREE.OrthographicCamera(-half * aspect, half * aspect, half, -half, 0.01, 100);
+    cam.position.copy(c).add(from); cam.up.copy(up); cam.lookAt(c); return cam;
+  };
+  const views = {
+    side: flat(new THREE.Vector3(0, 0, 20), new THREE.Vector3(0, 1, 0), s.x, s.y),
+    front: flat(new THREE.Vector3(20, 0, 0), new THREE.Vector3(0, 1, 0), s.z, s.y),
+    rear: flat(new THREE.Vector3(-20, 0, 0), new THREE.Vector3(0, 1, 0), s.z, s.y),
+    top: flat(new THREE.Vector3(0, 20, 0), new THREE.Vector3(-1, 0, 0), s.z, s.x),
+    threequarter: camera,
+  };
+  // like photos of the real thing: a person standing ~1.4 m from the ground (for a car ~1.15 of its height), a few
+  // meters away, so they can be laid next to real photos taken from the same spots
+  const persp = (x, z) => {
+    const cam = new THREE.PerspectiveCamera(28, aspect, 0.05, 200), d = Math.max(s.x, s.z) * 2.0;
+    const eye = new THREE.Vector3(c.x + x * d, box.min.y + s.y * 1.15, c.z + z * d);
+    cam.position.copy(eye); cam.lookAt(c.x, box.min.y + s.y * 0.45, c.z); return cam;
+  };
+  Object.assign(views, {"photo-front": persp(1, 0), "photo-front34": persp(0.78, 0.62), "photo-rear34": persp(-0.78, 0.62), "photo-side": persp(0, 1)});
+  for (const [name, cam] of Object.entries(views)) {
+    if (name === "threequarter") { camera.position.copy(home.pos); controls.target.copy(home.target); controls.update(); }
+    renderer.render(scene, cam);
+    images[name] = renderer.domElement.toDataURL("image/jpeg", 0.85);
+  }
+  base.visible = keep[0]; dust.visible = keep[1]; uni.uReveal.value = reveal;
+  post({snapped: snapSeen, images});
+}
+
+/* ---------- controls ---------- */
+const press = (b, on) => b.setAttribute("aria-pressed", on);
+$("bSpin").onclick = () => { controls.autoRotate = !controls.autoRotate; press($("bSpin"), controls.autoRotate); };
+$("bXray").onclick = () => { const on = $("bXray").getAttribute("aria-pressed") !== "true"; press($("bXray"), on); uni.uXray.value = on ? 1 : 0; hides.forEach((h) => (h.visible = !on)); };
+const center = () => { camera.position.copy(home.pos); controls.target.copy(home.target); };
+$("bReset").onclick = center; renderer.domElement.addEventListener("dblclick", center);
+$("bList").onclick = () => { $("gallery").classList.toggle("on"); press($("bList"), $("gallery").classList.contains("on")); };
+let idle = 0;  // a hand on it stops the spin; it comes back after a while
+controls.addEventListener("start", () => { idle = -1; });
+controls.addEventListener("end", () => { idle = performance.now(); });
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize); resize();
+renderer.setAnimationLoop(() => {
+  const now = performance.now(), t = now / 1000;
+  uni.uTime.value = t;
+  if (holo) uni.uReveal.value = Math.min(1.2, (now - born) / 1700);
+  if (idle > 0 && now - idle > 5000 && $("bSpin").getAttribute("aria-pressed") === "true") { controls.autoRotate = true; idle = 0; }
+  else if (idle !== 0) controls.autoRotate = false;
+  ticks.rotation.y = t * 0.08; arc.rotation.z = -t * 0.35;
+  const p = dust.geometry.attributes.position;
+  for (let i = 1; i < p.array.length; i += 3) p.array[i] = (p.array[i] + 0.0016) % 2.4;
+  p.needsUpdate = true;
+  holo?.traverse((o) => o.userData.update?.(t));
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

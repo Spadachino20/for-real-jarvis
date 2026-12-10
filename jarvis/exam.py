@@ -11,7 +11,7 @@ import sys
 from . import addressed, guard, settings
 
 failed = []
-for m, flag in (("guard", "--check"), ("reminders", "--check"), ("addressed", ""), ("stt", ""), ("house", ""), ("settings", ""), ("phone", "--check")):
+for m, flag in (("guard", "--check"), ("reminders", "--check"), ("addressed", ""), ("stt", ""), ("house", ""), ("holo", ""), ("holochart", ""), ("settings", ""), ("phone", "--check")):
     if m == "stt" and importlib.util.find_spec("RealtimeSTT") is None:
         print("skip stt (RealtimeSTT not installed)")  # the ears are heavy (torch); the light CI run leaves them out
         continue

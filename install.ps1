@@ -7,7 +7,7 @@ param(
     [ValidateSet("", "openclaw", "hermes")][string]$Which = "",     # which one, if you have both
     [ValidateSet("", "openclaw", "claude")][string]$Brain = "",     # a separate JARVIS thinks with: a second OpenClaw agent, or Claude Code
     [ValidateSet("", "en", "es")][string]$Lang = "",
-    [string]$Extras = "",                          # "parakeet,openmic"
+    [string]$Extras = "",                          # "parakeet,openmic" (and "torch", not needed: see requirements-torch.txt)
     [switch]$NoAutostart,                          # don't start JARVIS with Windows
     [switch]$NoShortcuts                           # nothing on the desktop, doesn't start it
 )
@@ -96,7 +96,12 @@ if (Test-Path $venvPy) { Quiet { & $venvPy -c "1" }; $haveVenv = $LASTEXITCODE -
 if ($haveVenv) { Say "Using the existing .venv." }
 else {
     $py = $null
-    foreach ($cand in @(@("py", "-3.12"), @("python"))) {
+    $cands = @(@("py", "-3.12"), @("python"))
+    if (Get-Command uv -ErrorAction SilentlyContinue) {  # a Python 3.12 that uv installed: the py launcher doesn't list it
+        $uvPy = Quiet { uv python find 3.12 --system }
+        if ($LASTEXITCODE -eq 0 -and $uvPy -and (Test-Path $uvPy.Trim())) { $cands += ,@($uvPy.Trim()) }
+    }
+    foreach ($cand in $cands) {
         try {
             $rest = @($cand | select -Skip 1)
             $ver = Quiet { & $cand[0] $rest -c "import sys; print('%d.%d' % sys.version_info[:2])" }
@@ -117,16 +122,28 @@ else {
 }
 
 # 3. Libraries ------------------------------------------------------------------------------------
-Step "3/6  Libraries (the first time it downloads ~2 GB: speech recognition models)"
-Quiet { & $venvPy -c "import RealtimeSTT, faster_whisper, silero_vad, openwakeword, kokoro_onnx, sounddevice, pyaudio, httpx, websockets, psutil, PIL" }
+Step "3/6  Libraries (the first time it downloads ~160 MB, no torch)"
+# silero_vad is only looked for, never imported: it imports torch, and the ears only read its model file
+Quiet { & $venvPy -c "import importlib.util as u, sys, RealtimeSTT, faster_whisper, openwakeword, kokoro_onnx, sounddevice, pyaudio, httpx, websockets, psutil, PIL, webrtcvad, halo, soundfile; sys.exit(u.find_spec('silero_vad') is None)" }
 if ($LASTEXITCODE -eq 0) { Say "Already installed." }
 else {
     Quiet { & $venvPy -m ensurepip --upgrade } | Out-Null
     $ErrorActionPreference = "Continue"  # pip warns on stderr
     & $venvPy -m pip install --upgrade pip --quiet
     & $venvPy -m pip install -r requirements.txt
+    # RealtimeSTT and silero-vad list torch, which JARVIS doesn't use (jarvis/lean.py): without their dependencies, already above
+    if ($LASTEXITCODE -eq 0) { & $venvPy -m pip install --no-deps -r requirements-nodeps.txt }
     $ErrorActionPreference = "Stop"
     if ($LASTEXITCODE -ne 0) { Write-Host "  pip failed: see the error above." -ForegroundColor Red; exit 1 }
+}
+if (($Extras -split "[, ]+") -contains "torch") {
+    $ErrorActionPreference = "Continue"
+    & $venvPy -m pip install --quiet -r requirements-torch.txt
+    if ($LASTEXITCODE -eq 0) { Say "torch installed (optional: JARVIS runs the same without it)." } else { Say "torch didn't install; JARVIS doesn't need it." }
+    $ErrorActionPreference = "Stop"
+} else {
+    Quiet { & $venvPy -c "import importlib.util as u, sys; sys.exit(u.find_spec('torch') is None)" }
+    if ($LASTEXITCODE -eq 0) { Say "torch is here from an older install; JARVIS no longer needs it. To free ~500 MB:  .venv\Scripts\python.exe -m pip uninstall -y torch torchaudio" }
 }
 
 # 4. Local voice (Kokoro) -------------------------------------------------------------------------
@@ -223,7 +240,7 @@ foreach ($s in Get-ChildItem "skills" -Directory) {
     New-Item -ItemType Directory -Force $dest | Out-Null
     (Get-Content "$($s.FullName)\SKILL.md" -Raw -Encoding UTF8).Replace("{{JARVIS_HOME}}", $Root) | Set-Content "$dest\SKILL.md" -Encoding UTF8
 }
-Say "Skills installed in $skillsDir (jarvis-pc, jarvis-modes, jarvis-personalize, jarvis-reminders)."
+Say "Skills installed in $skillsDir (jarvis-pc, jarvis-modes, jarvis-personalize, jarvis-reminders, jarvis-holo)."
 if ($Who -eq "agent") { Say "Your agent keeps its personality, memory and notes: nothing of that was changed." }
 Say "Asking it for one word, to see that it answers..."
 $ErrorActionPreference = "Continue"

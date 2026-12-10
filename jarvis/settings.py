@@ -28,6 +28,7 @@ DEFAULTS = {
     "whatsapp_contacts": [],                   # names JARVIS may message by voice ("tell Ana I'm late"), always asking first
     "interruptible": True,                     # keep the mic on while JARVIS talks so you can cut him off (headphones)
     "graph": "",                               # path to an .html graph of your notes (e.g. graphify-out/graph.html): adds a Graph tab to the panel
+    "sketchfab_token": "",                     # free Sketchfab API token (sketchfab.com > Settings > Password & API): real 3D models for holograms
     "christmas_hat": True,                     # Santa hat on the orb from Nov 25 to Jan 6 (orb menu: Christmas hat)
     "orb_gain": 8.0,                           # how much the orb rings open with the volume
     "gestures": False,                         # webcam hand gestures (train first: python -m jarvis.hands)
@@ -39,6 +40,13 @@ DEFAULTS = {
     "clap_mode": "",                           # EXPERIMENTAL, off: two claps / snaps run a mode ("auto" = your work mode, or a mode id). Noise can trigger it
     "clap_threshold": 0.35,                    # how loud a clap must be (0-1); raise it if JARVIS reacts to noises
     "fillers": True,                           # "Right away, sir" while the agent thinks, so it feels instant
+    # Temperatures, fans and RGB in the panel (jarvis/hardware.py): LibreHardwareMonitor's web server + OpenRGB's SDK server
+    "hardware": {"lhm_url": "http://127.0.0.1:8085", "lhm_user": "", "lhm_password": "",
+                 "lhm_config": "",             # path to LibreHardwareMonitor.config: LHM 0.9.x changes its password on every restart, read it there
+                 "openrgb": "127.0.0.1:6742",
+                 "fan_names": {},              # {"Fan #2": "CPU", "Fan #7": "Case (4 fans)"}: how the panel calls each fan
+                 "fan_min": 30,                # JARVIS never sets a fan below this %
+                 "fan_guard_c": 85},           # CPU this hot (°C) = every fan back to automatic at once
     "vocabulary": "Jarvis, Spotify, YouTube, Chrome, WhatsApp, OpenClaw, Claude.",
     # How your agent knows a message came from the mic. Self-explaining, so no agent setup is needed.
     "voice_tags": {"spoken": "[VOICE: read aloud - answer in 1-2 short sentences, no lists or markdown] ",
