@@ -107,6 +107,10 @@ def parse(text: str) -> tuple[list[tuple[str, float]], str]:
         u = u if _UNITS.match(u) else ""
         unit = unit or u
         items.append((name, value))
+    if len(items) < 2:  # "Ocarina of Time (99), GTA IV (98) y Half-Life 2 (96)"
+        items = [(_label(nm), v) for nm, num in re.findall(r"([A-ZÁÉÍÓÚÑ0-9][^,;()\n]{0,40}?)\s*\(\s*~?(\d[\d.,]*)\s*[^)]{0,12}\)", text)
+                 if (v := _number(num.rstrip(".,"))) is not None and not (1900 <= v <= 2100 and float(v).is_integer())]
+        items = [(_label(re.sub(r"^(?:y|and|e)\s+", "", re.split(r"\b(?:son|are|fueron|were)\b|:", nm)[-1])), v) for nm, v in items if nm]
     if len(items) < 2:  # "enero 10, febrero 25 y marzo 7"
         items = []
         for name, num in re.findall(r"([a-záéíóúñ][\w .'áéíóúñ-]{0,30}?)\s*[:=]?\s+(\d[\d.,]*)", text, re.I):
@@ -123,7 +127,9 @@ def parse(text: str) -> tuple[list[tuple[str, float]], str]:
 
 def title_of(question: str) -> str:
     """'oye dime cuales son las peliculas mas taquilleras de la historia' -> 'Peliculas mas taquilleras de la historia'."""
-    t = re.sub(r"[¿?¡!]", "", question or "").strip()
+    t = re.sub(r"\b(los|las|the|top)(\d)", r"\1 \2", re.sub(r"[¿?¡!]", "", question or "")).strip()
+    t = re.sub(r"^.*?\bgr[aá]fic[oa]s?\b(?:\s+(?:distintos|diferentes|de barras|circular(?:es)?|de l[ií]neas))*\s*(?:que representen?|que muestren?|de|del|sobre|con|about|of)?\s*",
+               "", t, flags=re.I) or t
     t = re.sub(r"^(?:\W*(?:jarvis|oye|che|hey|dime|decime|dame|pasame|mostrame|cu[aá]les?\s+(?:son|es)|qu[eé]\s+(?:son|es)|"
                r"what\s+(?:are|is)|tell me|show me|list|lista(?:me)?|las?|los?|el|the)\b[\s,]*)+", "", t, flags=re.I)
     return (t[:1].upper() + t[1:])[:70] if t else "Gráfico"
@@ -219,11 +225,14 @@ Si se ajusta por inflación, el primer puesto es *Lo que el viento se llevó* (1
     assert parse("podes hacerme un grafico de barras y uno circular en la vista holo?")[0] == []
     assert parse("- Ventas: 1.234.567\n- Gastos: 800.000")[0] == [("Ventas", 1234567.0), ("Gastos", 800000.0)]
     assert kinds("un grafico de barras y uno circular") == ["bar", "pie"] and kinds("un gráfico") == ["bar"]
+    games = "Los 5 juegos son Ocarina of Time (99), GTA IV (98), Red Dead Redemption 2 (97), Super Mario Galaxy (97) y Half-Life 2 (96). Los gráficos..."
+    assert parse(games)[0] == [("Ocarina of Time", 99.0), ("GTA IV", 98.0), ("Red Dead Redemption 2", 97.0), ("Super Mario Galaxy", 97.0), ("Half-Life 2", 96.0)], parse(games)
     assert kinds("haceme 3 graficos distintos") == ["bar", "pie", "line"] and kinds("dos gráficos, uno de líneas") == ["line", "bar"]
     assert topic("jarvis haceme 3 graficos distintos que representen las empresas que mas valen en un holo") == "empresas mas valen", topic("jarvis haceme 3 graficos distintos que representen las empresas que mas valen en un holo")
     assert topic("podes hacerme un grafico de barras y uno circular en la vista holo") == "" and topic("haceme un gráfico de eso en el holo") == ""
     assert from_json('Aquí: {"title": "Empresas", "unit": "billones USD", "items": [["Nvidia", 4.5], ["Apple", 3.9]]}') == ([("Nvidia", 4.5), ("Apple", 3.9)], "billones USD", "Empresas")
     assert from_json("no sé") == ([], "", "")
+    assert title_of("dame tres graficos que representen los5 juegos con mejor valoracion de la historia") == "5 juegos con mejor valoracion de la historia", title_of("dame tres graficos que representen los5 juegos con mejor valoracion de la historia")
     assert title_of("oye dime cuales son las peliculas mas taquilleras de la historia") == "Peliculas mas taquilleras de la historia"
     js = scene("T", [("a", 1), ("b", 2)], "", ["bar", "pie"])
     assert "export default function build" in js and '"items": [["a", 1], ["b", 2]]' in js
