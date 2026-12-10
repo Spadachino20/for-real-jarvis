@@ -13,6 +13,12 @@ An app for your phone (installable from the browser, no store) that talks to you
 - Talk with the 🎙️ button (Chrome on Android) and hear the answer (or turn on "read answers aloud").
 - **PC tab**: live CPU, RAM, disks and what's playing; your modes, music, volume, lock, and "see screen" (a screenshot
   on your phone). Buttons are done by the bridge itself: no agent, no tokens. They need the PC on.
+- **Holo**: real 3D models from Sketchfab (search "Bugatti Chiron" and turn it with your finger) drawn as the same
+  hologram as the panel's Holo view (same shaders, pedestal, X-ray), or in their real colors. No AI anywhere: 0 tokens.
+  The search is public; the model download needs your Sketchfab token, which stays on the PC (the bridge hands the
+  phone a download link that lasts a few minutes). Add `SKETCHFAB_TOKEN` to Vercel too if you want holograms with
+  the PC off. "Show on the PC" puts that exact model in the panel's Holo view; the models already on your PC are listed too.
+- **Agent** (PC tab): restart your agent, or move between the light house and OpenClaw, like the panel's Control.
 - **Reminders**: set them from the phone; JARVIS says them out loud on the PC. With the PC off they wait and are set
   when it comes on.
 - **Notes**: read and search your notes; a quick note goes to their inbox folder (`NOTES_INBOX`, default `buzon`), so
@@ -56,6 +62,7 @@ Nothing listens on your PC and no port is opened: the PC asks the meeting point 
    | `GEMINI_API_KEY` | your Gemini key |
    | `JARVIS_NAME` | optional, e.g. `JARVIS` |
    | `TIME_ZONE` | optional, e.g. `America/La_Paz` |
+   | `SKETCHFAB_TOKEN` | optional: holograms on the phone with the PC off (sketchfab.com > Settings > Password & API) |
    | `GEMINI_MODEL` | optional, default `gemini-flash-latest` |
    | `GROQ_MODELS` | optional, the order to try them in, comma separated (see https://console.groq.com/docs/models) |
 
