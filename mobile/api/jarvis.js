@@ -449,6 +449,16 @@ export default async function handler(req, res) {
         if (!q) return res.status(400).json({ error: "empty" });
         return res.json({ results: await holoSearch(q) });
       }
+      case "holo_link": {  // where to download a model for the phone's hologram (Sketchfab's links last a few minutes)
+        const uid = String(b.uid || "");
+        if (!/^[0-9a-f]{32}$/.test(uid)) return res.status(400).json({ error: "bad id" });
+        if (!env("SKETCHFAB_TOKEN")) return res.json({ pc: true });  // the token lives on the PC: the app asks it (button "holo_link")
+        const r = await fetch(`https://api.sketchfab.com/v3/models/${uid}/download`,
+          { headers: { Authorization: `Token ${env("SKETCHFAB_TOKEN")}` }, signal: AbortSignal.timeout(12000) });
+        if (!r.ok) return res.json({ error: `sketchfab ${r.status}` });
+        const d = await r.json();
+        return res.json({ links: { glb: d.glb ? { url: d.glb.url, size: d.glb.size } : undefined, gltf: d.gltf ? { url: d.gltf.url, size: d.gltf.size } : undefined } });
+      }
 
       // ---------- reminders and quick notes: they wait for the PC however long it's off ----------
       case "reminder_add": {
