@@ -275,6 +275,7 @@ el [README en inglés](README.md#settings); las más usadas:
 | `microphone` / `output` | el de Windows | parte del nombre del dispositivo (`python -m jarvis --mics` elige el mejor micrófono) |
 | `hotkey` | `ctrl+shift+j` | p. ej. `ctrl+shift+f9`, `pause` |
 | `interruptible` | `true` | ponelo en `false` si usás parlantes en vez de auriculares |
+| `understand_unsure` | `true` | una frase corta que suena a un atajo de la PC (un modo, una app, ventiladores, luces, temperaturas) pero no coincide con ninguna regla recibe UNA pregunta chica que la reformula ("poneme lo de trabajar" → "modo trabajo"); nunca agrega un número o un nombre que no dijiste. `false` = directo a tu agente |
 | `alerts` / `welcome_back` | `true` | alertas de la PC en voz alta / "bienvenido de vuelta" tras 10 min fuera |
 | `open_mic` | `false` | sin palabra de activación: solo órdenes que él puede hacer ("abrí Forza") y seguimientos de lo que acaba de decir |
 | `whisper_model` | `"small"` | **En una laptop:** `"base"` (~120 MB, ~0,7 s por frase) en vez de `"small"` (~260 MB, ~1,9 s). Whisper y Parakeet andan sin torch (CPU o NVIDIA) |

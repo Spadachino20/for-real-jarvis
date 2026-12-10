@@ -40,6 +40,7 @@ DEFAULTS = {
     "clap_mode": "",                           # EXPERIMENTAL, off: two claps / snaps run a mode ("auto" = your work mode, or a mode id). Noise can trigger it
     "clap_threshold": 0.35,                    # how loud a clap must be (0-1); raise it if JARVIS reacts to noises
     "fillers": True,                           # "Right away, sir" while the agent thinks, so it feels instant
+    "understand_unsure": True,                 # a short phrase that sounds like a PC shortcut but no rule took it: one small question rewords it (jarvis/intent.py)
     # Temperatures, fans and RGB in the panel (jarvis/hardware.py): LibreHardwareMonitor's web server + OpenRGB's SDK server
     "hardware": {"lhm_url": "http://127.0.0.1:8085", "lhm_user": "", "lhm_password": "",
                  "lhm_config": "",             # path to LibreHardwareMonitor.config: LHM 0.9.x changes its password on every restart, read it there
