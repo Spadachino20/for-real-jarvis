@@ -25,20 +25,29 @@ Say = Callable[[str], None]
 Done = Callable[[str, str], None]
 
 
+# the whole phrase must be one of these (addressed.only): anything more is a real question, and that's the agent's
+_TIME = r"(?:qu[eé] hora (?:es|son|ser[aá]|tenemos|ten[eé]s|tienes)|la hora|what time is it|what'?s the time|the time)(?: (?:ahora|ahorita|now))?"
+_DATE = (r"qu[eé] (?:d[ií]a|fecha) (?:es|tenemos|estamos)(?: hoy)?|qu[eé] d[ií]a es hoy|a qu[eé] (?:d[ií]a|fecha) estamos(?: hoy)?|"
+         r"la fecha(?: de hoy)?|what(?:'?s| is) (?:the date|today'?s date)(?: today)?|what day is (?:it|today)(?: today)?")
+_CAMERA = (r"(?:apag\w*|desactiv\w*|quit\w*|cerr\w*|cierr\w*|prend\w*|encend\w*|enciend\w*|activ\w*|turn (?:on|off)|switch (?:on|off)|"
+           r"disable|enable|stop|start)\s+(?:la |tu |mi |the |your )?(?:c[aá]mara|camera)(?: de (?:los )?gestos| for gestures)?"
+           r"|(?:la |the )?(?:c[aá]mara|camera)(?: de gestos)? (?:on|off)|turn the camera (?:on|off)")
+
+
 def quick_reply(text: str, lang: str) -> str | None:
-    """Questions JARVIS answers himself, instantly, without asking the agent (the time, the date, the gesture camera)."""
+    """Questions JARVIS answers himself, instantly, without asking the agent: only when that's ALL that was asked."""
     import datetime
-    t, now, es = text.lower(), datetime.datetime.now(), lang == "es"
+    from .addressed import only
+    now, es = datetime.datetime.now(), lang == "es"
     days = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
     months = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
-    if re.search(r"\b(qu[eé] hora( es)?|what time( is it)?|the time)\b", t):
+    if only(_TIME, text):
         return f"Son las {now:%H:%M}, señor." if es else f"It's {now:%H:%M}, sir."
-    if re.search(r"\b(qu[eé] (d[ií]a|fecha) es( hoy)?|what('?s| is) (the date|today)|what day is it)\b", t):
+    if only(_DATE, text):
         return (f"Hoy es {days[now.weekday()]} {now.day} de {months[now.month - 1]}, señor." if es
                 else f"Today is {now:%A, %B} {now.day}, sir.")
-    if re.search(r"c[aá]mara|camera", t) and re.search(
-            r"\b(apag|desactiv|quit|cerr|cierr|prend|encend|activ|turn|switch|disable|enable|stop|start)|\b(on|off)\b", t):
-        off = re.search(r"\b(apag|desactiv|quit|cerr|cierr|disable|stop)|\boff\b", t)
+    if only(_CAMERA, text):
+        off = re.search(r"\b(?:apag|desactiv|quit|cerr|cierr|disable|stop)\w*|\boff\b", text, re.I)
         from .hands import CAMERA_OFF
         from .brain import note
         note(f"turned the gesture camera {'off' if off else 'on'} (he asked by voice)")
@@ -190,7 +199,14 @@ def local_reply(text: str, lang: str, *, say: Say | None = None, done: Done | No
     """What JARVIS answers himself, or None: then it's your agent's.
     say: speaks a line when he's free (the orb), done(summary, full): a background job finished,
     ears: the orb's ears (or None), orb: asked through the orb (voice or its chat), not the panel."""
-    ctx = {"say": say or (lambda _s: None), "done": done, "ears": ears, "orb": orb}
+    reply = _local(text, lang, {"say": say or (lambda _s: None), "done": done, "ears": ears, "orb": orb}, ask)
+    if reply:
+        from . import brain
+        brain.local_turn(text, reply)  # the agent never saw this exchange: so "?" next refers to it, not to an older one
+    return reply
+
+
+def _local(text: str, lang: str, ctx: dict, ask) -> str | None:
     for _name, shortcut in SHORTCUTS:
         if reply := shortcut(text, lang, ctx):
             return reply
@@ -223,4 +239,8 @@ if __name__ == "__main__":
     assert reword("ventiladores a full", "es", lambda p: '{"to": "metrics", "phrase": "ventiladores al 100%"}') == ("agent", "")
     assert reword("abrí lo de siempre", "es", lambda p: "not json") == ("agent", "")
     assert [n for n, _ in SHORTCUTS][:2] == ["copilot", "quick"] and REWORDABLE <= {n for n, _ in SHORTCUTS}
+    for q in ("jarvis a que hora es el goty 2029 en bolivia", "?", "jarvis te pregunte a que hora el goty 2026 en bolivia",
+              "qué hora es en Japón", "qué día es el GOTY", "qué cámara me compro para encender el stream"):
+        assert quick_reply(q, "es") is None, q  # a question that asks more is the agent's
+    assert quick_reply("Jarvis, ¿me decís la hora, señor?", "es").startswith("Son las") and quick_reply("qué día es hoy", "es").startswith("Hoy es")
     print("intent ok")

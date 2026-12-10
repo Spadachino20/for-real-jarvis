@@ -23,7 +23,7 @@ import threading
 import time
 from typing import Callable
 
-from . import settings
+from . import addressed, settings
 
 URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key="
 KEY = settings.DATA / "gemini.key"
@@ -32,6 +32,12 @@ ON = re.compile(r"\b(acomp[aá][ñn]ame|copiloto|mir[aá] (mi|la) pantalla conmi
 OFF = re.compile(r"\b(dej[aáe] de (acompa[ñn]arme|mirar|ver)|ya no (es necesario que |hace falta que |tenés que |tienes que )?me acompa[ñn]es"
                  r"|no (hace falta|es necesario) que me acompa[ñn]es|(desactiv|apag|quit|termin|cerr|cierr|par)[aáe]\w* (el |al )?(modo )?copiloto"
                  r"|stop (watching|copiloting)|(turn|switch) off (the )?copilot|you can stop watching)\b", re.I)
+# turning it on is the whole phrase: "acompañame (mientras juego)", "(activá el) modo copiloto", "sé mi copiloto"
+ON_ALONE = (r"acomp[aá][ñn]ame(?: un rato| (?:mientras|que) \w+(?: \w+){0,4})?|"
+            r"(?:(?:activ\w*|pon\w*|prend\w*|encend\w*|enciend\w*|inici\w*|arranc\w*|empez\w*|empec\w*|quiero|us[aá]\w*|s[eé] mi|ven[ií] de)\s+)?"
+            r"(?:el |al |la |mi |un |una )?(?:modo )?copiloto(?: (?:por favor|ahora|mientras \w+(?: \w+){0,4}))?|"
+            r"mir[aá] (?:mi|la) pantalla conmigo(?: \w+){0,4}|watch (?:my|the) screen with me|"
+            r"(?:(?:turn on|start|enable|be my)\s+)?(?:the )?copilot(?: mode)?")
 DONE = re.compile(r"^\W*(ya est[aá]|ya no mires|that's all|we're done)\W*$", re.I)
 PROMPT = {
     "es": "Sos JARVIS, el copiloto de tu señor mientras juega. Ves su pantalla en vivo (una imagen por segundo) y lo escuchás. "
@@ -79,7 +85,7 @@ def reply(text: str, lang: str, speak: Callable[[str], None], ears=None) -> str 
     t = TEXT[lang if lang in TEXT else "en"]
     if OFF.search(text):  # "desactivá el copiloto" also says "copiloto": never a reason to turn it on
         return t["was_off"]
-    if not ON.search(text):
+    if not ON.search(text) or not addressed.only(ON_ALONE, text):  # "¿qué hace un copiloto de rally?" is a question, not an order
         return None
     if not key():
         return t["nokey"]
