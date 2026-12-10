@@ -13,6 +13,11 @@ An app for your phone (installable from the browser, no store) that talks to you
 - Talk with the 🎙️ button (Chrome on Android) and hear the answer (or turn on "read answers aloud").
 - **PC tab**: live CPU, RAM, disks and what's playing; your modes, music, volume, lock, and "see screen" (a screenshot
   on your phone). Buttons are done by the bridge itself: no agent, no tokens. They need the PC on.
+- **Holo**: real 3D models from Sketchfab (search "Bugatti Chiron" and turn it with your finger), tinted like a
+  hologram, or in its real colors. No AI anywhere: 0 tokens, and no Sketchfab token on Vercel (the search is public).
+  "Show on the PC" puts that exact model in the panel's Holo view (needs the PC's `sketchfab_token`); the models
+  already on your PC are listed too.
+- **Agent** (PC tab): restart your agent, or move between the light house and OpenClaw, like the panel's Control.
 - **Reminders**: set them from the phone; JARVIS says them out loud on the PC. With the PC off they wait and are set
   when it comes on.
 - **Notes**: read and search your notes; a quick note goes to their inbox folder (`NOTES_INBOX`, default `buzon`), so

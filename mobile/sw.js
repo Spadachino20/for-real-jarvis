@@ -1,6 +1,6 @@
 // Keeps the app's shell on the phone so it opens instantly; the API always goes to the network.
-const SHELL = "jarvis-shell-v5";
-const FILES = ["/", "/index.html", "/style.css", "/app.js", "/views.js", "/holo.js", "/manifest.webmanifest", "/icons/orb-192.png?v=2", "/icons/orb-180.png?v=2"];
+const SHELL = "jarvis-shell-v6";
+const FILES = ["/", "/index.html", "/style.css", "/app.js", "/views.js", "/holo.js", "/hologram.js", "/manifest.webmanifest", "/icons/orb-192.png?v=2", "/icons/orb-180.png?v=2"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== SHELL).map((k) => caches.delete(k)))));

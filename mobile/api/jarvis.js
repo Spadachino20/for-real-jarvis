@@ -341,6 +341,42 @@ async function waitJob(id, seenTaken) {
   }
 }
 
+// ---------- Holo: real 3D models from Sketchfab, found here with no AI at all (0 tokens) ----------
+// Sketchfab's search is public: no token needed (the PC's sketchfab_token stays on the PC). The phone shows the model in
+// Sketchfab's own viewer; "show on the PC" asks the PC's bridge to download it into the panel's Holo view.
+const holoNorm = (q) => (String(q).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().match(/[a-z0-9]+/g) || []).join(" ");
+const holoOne = (w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w);  // "jordans" = "jordan"
+const holoFaces = (r) => Number(r.archives?.glb?.faceCount || r.faceCount || 0);
+// the same choice as jarvis/holo.py pick(): the name says what was asked, a sane size, liked by people
+export function holoPick(query, results) {
+  const words = holoNorm(query).split(" ").filter((w) => w.length > 1);
+  const all = words.map(holoOne);
+  return results.filter((r) => r.uid && !r.isAgeRestricted && holoFaces(r) <= 1_500_000).map((r, rank) => {
+    const name = holoNorm(r.name || "").split(" "), text = holoNorm((r.name || "") + " " + (r.tags || []).map((t) => t.name || "").join(" ")).split(" ");
+    const faces = holoFaces(r), n = Math.max(1, words.length);
+    const hit = words.filter((w) => text.includes(w)).length / n + 0.5 * words.filter((w) => name.includes(w)).length / n;
+    let score = hit * 10 - rank * 0.25 + 1.5 * Math.log10(1 + (r.likeCount || 0)) + (r.staffpickedAt ? 0.6 : 0);
+    if (faces && faces < 800) score -= 2;  // a few hundred triangles: a low-poly toy
+    if (faces > 600_000) score -= 1;
+    const have = new Set(text.map(holoOne));
+    return { r, score, exact: all.length > 0 && all.every((w) => have.has(w)) };
+  }).sort((a, b) => b.exact - a.exact || b.score - a.score);
+}
+const holoThumb = (r) => {
+  const imgs = (r.thumbnails?.images || []).filter((i) => i.url).sort((a, b) => a.width - b.width);
+  return (imgs.find((i) => i.width >= 256) || imgs[imgs.length - 1] || {}).url || "";
+};
+async function holoSearch(q) {
+  const url = "https://api.sketchfab.com/v3/search?" + new URLSearchParams({ type: "models", q, count: "24" });
+  const r = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(12000) });
+  if (!r.ok) throw new Error(`sketchfab ${r.status}`);
+  return holoPick(q, (await r.json()).results || []).slice(0, 12).map(({ r: m, exact }) => ({
+    uid: m.uid, name: String(m.name || "").slice(0, 120), exact, thumb: holoThumb(m), faces: holoFaces(m),
+    credit: m.user?.displayName || m.user?.username || "", license: m.license?.label || "",
+    url: m.viewerUrl || `https://sketchfab.com/3d-models/${m.uid}`, downloadable: !!m.isDownloadable,
+  }));
+}
+
 const slug = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "nota";
 
 export default async function handler(req, res) {
@@ -405,6 +441,13 @@ export default async function handler(req, res) {
         if (job.status === "done" || job.status === "error") return res.json({ done: true, ok: job.status === "done", reply: job.reply });
         if (job.status === "expired") return res.json({ done: true, ok: false, offline: true });
         return res.json({ done: false });
+      }
+
+      // ---------- Holo ----------
+      case "holo_search": {
+        const q = String(b.q || "").trim().slice(0, 120);
+        if (!q) return res.status(400).json({ error: "empty" });
+        return res.json({ results: await holoSearch(q) });
       }
 
       // ---------- reminders and quick notes: they wait for the PC however long it's off ----------
