@@ -448,7 +448,9 @@ def background_reply(text: str, lang: str, done: Callable[[str, str], None]) -> 
 
 # ---------- PC metrics out loud, and WhatsApp to your contacts (with a yes first) ----------
 
-_METRICS = re.compile(r"c[oó]mo (?:va|est[aá]) (?:la|mi) (?:pc|compu)|m[eé]tricas|how(?:'s| is) (?:my|the) pc|pc stats", re.I)
+# the whole phrase (addressed.only): "explicame las métricas de YouTube" is the agent's
+_METRICS = (r"c[oó]mo (?:va|anda|est[aá]) (?:la|mi) (?:pc|compu\w*)(?: ahora)?|(?:las |mis )?m[eé]tricas(?: de (?:la|mi) (?:pc|compu\w*))?|"
+            r"(?:dame |pasame )?(?:el )?(?:estado|uso) de (?:la|mi) (?:pc|compu\w*)|how(?:'s| is) (?:my|the) pc(?: doing)?|(?:my )?pc stats")
 _MESSAGE = re.compile(r"(?:dec[ií]le|mand[aá]le|escrib[ií]le|avis[aá]le|tell|text|message)\s+(?:a\s+)?([\w.]+)\s*(?:que|:|,|that)?\s+(.+)", re.I)
 
 
@@ -463,7 +465,8 @@ def gpu_percent() -> int | None:
 
 
 def metrics_reply(text: str, lang: str) -> str | None:
-    if not _METRICS.search(text):
+    from .addressed import only
+    if not only(_METRICS, text):
         return None
     import psutil
     cpu, ram, gpu = psutil.cpu_percent(interval=1), psutil.virtual_memory().percent, gpu_percent()
