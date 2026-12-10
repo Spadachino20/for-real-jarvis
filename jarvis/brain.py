@@ -78,12 +78,18 @@ def _messages(content) -> list[dict]:
 
 
 last = {"user": "", "answer": ""}  # the last exchange, whatever the agent (a hologram chart draws the numbers in it)
+after_answer: list = []  # f(user, answer) after each answer of the conversation (panel: "...y luego armame un holo")
 
 
 def _remember(content, answer: str) -> None:
     text = content if isinstance(content, str) else content[0]["text"]
     if answer:
         last.update(user=re.sub(r"^(?:\[[^\]]*\]\s*)+", "", text)[-600:], answer=answer[-6000:])
+        for f in list(after_answer):
+            try:
+                f(last["user"], answer)
+            except Exception as e:  # noqa: BLE001
+                print("after_answer:", type(e).__name__, e)
     if _agent()["kind"] != "openclaw" and answer:
         _history.extend([{"role": "user", "content": text}, {"role": "assistant", "content": answer}])
 
@@ -357,14 +363,17 @@ def ask(content, timeout: int = 300, session: str | None = None, usage: dict | N
                 return r.stdout.strip()
             usage.update(tokens_of(data))
             return str(data.get("result") or "").strip()
-        return "".join(_cli.stream(content)).strip()
+        answer = "".join(_cli.stream(content)).strip()
+        _remember(content, answer)
+        return answer
     r = httpx.post(a["url"].rstrip("/") + "/v1/chat/completions", timeout=timeout, headers=_headers(session),
                    json={"model": a["model"], "messages": _messages(content)})
     r.raise_for_status()
     if usage is not None:
         usage.update(tokens_of(r.json()))
     answer = (r.json()["choices"][0]["message"]["content"] or "").strip()
-    _remember(content, answer)
+    if not session:  # a side task (memory, quick data...) isn't part of the conversation
+        _remember(content, answer)
     return answer
 
 
@@ -397,7 +406,10 @@ def ask_stream(content, timeout: int = 300):
     import httpx
     a, parts = _agent(), []
     if a["kind"] == "claude-cli":
-        yield from _cli.stream(content)
+        for part in _cli.stream(content):
+            parts.append(part)
+            yield part
+        _remember(content, "".join(parts))
         return
     with httpx.stream("POST", a["url"].rstrip("/") + "/v1/chat/completions", timeout=timeout, headers=_headers(),
                       json={"model": a["model"], "stream": True, "messages": _messages(content)}) as r:

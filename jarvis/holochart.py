@@ -128,6 +128,8 @@ def parse(text: str) -> tuple[list[tuple[str, float]], str]:
 def title_of(question: str) -> str:
     """'oye dime cuales son las peliculas mas taquilleras de la historia' -> 'Peliculas mas taquilleras de la historia'."""
     t = re.sub(r"\b(los|las|the|top)(\d)", r"\1 \2", re.sub(r"[¿?¡!]", "", question or "")).strip()
+    t = re.split(r"\s+(?:y\s+)?(?:luego|despu[eé]s|and then|then)\b|,?\s+y\s+(?:me\s+)?(?:arm|hac|mostr|pas|dibuj)\w*", t, flags=re.I)[0]
+    t = re.sub(r"^(?:son|es|eran|are|is)\s+", "", t, flags=re.I)
     t = re.sub(r"^.*?\bgr[aá]fic[oa]s?\b(?:\s+(?:distintos|diferentes|de barras|circular(?:es)?|de l[ií]neas))*\s*(?:que representen?|que muestren?|de|del|sobre|con|about|of)?\s*",
                "", t, flags=re.I) or t
     t = re.sub(r"^(?:\W*(?:jarvis|oye|che|hey|dime|decime|dame|pasame|mostrame|cu[aá]les?\s+(?:son|es)|qu[eé]\s+(?:son|es)|"
@@ -233,6 +235,7 @@ Si se ajusta por inflación, el primer puesto es *Lo que el viento se llevó* (1
     assert from_json('Aquí: {"title": "Empresas", "unit": "billones USD", "items": [["Nvidia", 4.5], ["Apple", 3.9]]}') == ([("Nvidia", 4.5), ("Apple", 3.9)], "billones USD", "Empresas")
     assert from_json("no sé") == ([], "", "")
     assert title_of("dame tres graficos que representen los5 juegos con mejor valoracion de la historia") == "5 juegos con mejor valoracion de la historia", title_of("dame tres graficos que representen los5 juegos con mejor valoracion de la historia")
+    assert title_of("son los 5 mejores juegos de la historia y luego me armas un holo porfa") == "5 mejores juegos de la historia", title_of("son los 5 mejores juegos de la historia y luego me armas un holo porfa")
     assert title_of("oye dime cuales son las peliculas mas taquilleras de la historia") == "Peliculas mas taquilleras de la historia"
     js = scene("T", [("a", 1), ("b", 2)], "", ["bar", "pie"])
     assert "export default function build" in js and '"items": [["a", 1], ["b", 2]]' in js

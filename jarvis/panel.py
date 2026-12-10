@@ -461,7 +461,7 @@ _HOLO = re.compile(r"holo?gram|\bholos?\b|proyecci[oó]n|(?:modelo|dibujo|gr[aá
                    r"quiero|make|draw|show|give)\s+(?:me\s+)?(?:\w+\s+){0,2}(?:gr[aá]fic[oa]s?|charts?|graphs?)\b", re.I)
 # what to look for: the request without "Jarvis, haceme un holograma de un ..." around it
 _HOLO_WORDS = re.compile(r"\b(?:jarvis|por favor|please|s[eé]ñor|sir|hac[eé]|haceme|hazme|haz|cre[aá]|cr[eé]ame|arm[aá]|armame|"
-                         r"hacelo|hazlo|hac[eé] eso|mostralo|mu[eé]stralo|ponelo|p[oó]nlo|pasalo|p[aá]salo|armalo|[aá]rmalo|eso|esto|mismo|it|that|this|same|do|"
+                         r"arm[aá]s|hac[eé]s|mostr[aá]s|pas[aá]s|hacelo|hazlo|hac[eé] eso|mostralo|mu[eé]stralo|ponelo|p[oó]nlo|pasalo|p[aá]salo|armalo|[aá]rmalo|eso|esto|mismo|it|that|this|same|do|"
                          r"mostr[aá](?:me)?|muestra(?:me)?|pas[aá](?:me)?|p[aá]s[ae]me|tra[eé](?:me)?|tr[aá]eme|dame|ense[nñ][aá]me|pon[eé]|ponme|poneme|quiero|quisiera|ver|make|build|show|"
                          r"me|give|create|model[aá](?:me)?|can you|could you|pod[eé]s|puedes|"
                          r"holo?gramas?|holograms?|holos?|armaduras?|trajes?|figuras?|versi[oó]n|proyecci[oó]n|modelos?|models?|dibujos?|drawings?|gr[aá]ficos?|charts?|maquetas?|renders?|"
@@ -471,7 +471,7 @@ _HOLO_WORDS = re.compile(r"\b(?:jarvis|por favor|please|s[eé]ñor|sir|hac[eé]|
 
 # "superrr, ahora...", "dale, y ahora...": said around the request, not part of what to show
 _CHATTER = re.compile(r"\b(?:su+pe+r+|genial|bien|bueno|buen[ií]simo|dale|ok(?:ey|ay)?|perfecto|excelente|incre[ií]ble|wow|"
-                      r"gracias|ahora|ya|y|tambi[eé]n|otra vez|de nuevo|nuevo|nuevamente|great|cool|nice|awesome|thanks|now|and|also|again|"
+                      r"gracias|porfa|porfis|porfavor|plis|pls|luego|despu[eé]s|ahora|ya|y|tambi[eé]n|otra vez|de nuevo|nuevo|nuevamente|great|cool|nice|awesome|thanks|now|and|also|again|"
                       r"ahi|ah[ií]|aca|ac[aá]|here|there)\b", re.I)
 # "un holo sorpresa", "de tu elección", "el que quieras": JARVIS picks
 _SURPRISE = re.compile(r"sorpresa|sorprend|(?:tu|su) elecci[oó]n|\beleg[ií]\b|\belige\b|\bescog|\bdecid[ií]\b|\bque (?:vos |t[uú] |usted )?quier(?:as|a|es)\b|"
@@ -604,7 +604,7 @@ def _draw_chart(title: str, items: list, unit: str, which: list[str], es: bool, 
 
 
 def holo_chart(text: str, es: bool, say_es: bool | None = None, tell: Callable[[str, str], None] | None = None,
-               prefer_last: bool = False) -> str:
+               prefer_last: bool = False, title: str = "") -> str:
     """'hacé un gráfico de barras y uno circular en el holo' -> the numbers he gave, or the ones in JARVIS's last answer,
     drawn by a fixed scene (jarvis/holochart.py), 0 tokens. 'gráficos de las empresas que más valen' with no numbers
     around -> ONE small no-tools question for the data (~3.5k tokens), then drawn the same way. The agent used to write
@@ -619,7 +619,7 @@ def holo_chart(text: str, es: bool, say_es: bool | None = None, tell: Callable[[
     if (prefer_last or not about) and brain.last["answer"]:  # "un gráfico de eso": the list JARVIS just gave
         items, unit = holochart.parse(brain.last["answer"])
         if items:
-            return _draw_chart(holochart.title_of(brain.last["user"]), items, unit, which, es, zero, "from your last answer")
+            return _draw_chart(title or holochart.title_of(brain.last["user"]), items, unit, which, es, zero, "from your last answer")
     if not about:
         return ("¿Sobre qué quiere el gráfico, señor? Por ejemplo: «un gráfico de las empresas que más valen»." if es else
                 "What should the chart be about, sir? For example: \"a chart of the most valuable companies\".")
@@ -655,6 +655,61 @@ def holo_chart(text: str, es: bool, say_es: bool | None = None, tell: Callable[[
     return "Busco los datos y lo armo, señor; le aviso." if es else "Getting the numbers and drawing it, sir."
 
 
+HOLO_INTENT = """JARVIS (a voice assistant that shows 3D holograms and 3D charts) got this request: «{text}»
+The conversation just before: he said «{user}»; JARVIS answered «{answer}»
+Reply with JSON only:
+{{"kind": "model" | "chart" | "surprise" | "unclear",
+ "search": "for a model: English words to find a real 3D model on Sketchfab (brand + model, or the thing's plain name), else empty",
+ "spoken": "for a model: its short name in the language of his request, else empty",
+ "uses_previous": true if it refers to what was just talked about ("hacelo", "eso", "esos datos"), else false,
+ "title": "for a chart: a short title in his language (e.g. Los 5 mejores juegos de la historia), else empty",
+ "answer_first": true if he ALSO asks a question that must be answered before drawing (e.g. "cuáles son los 5 mejores juegos y luego armame un holo"), else false}}
+"surprise" = he lets JARVIS pick. "chart" = numbers, rankings, lists, comparisons (also when answer_first). "unclear" = no way to tell what to show."""
+_SEQUENCE = re.compile(r"\b(?:luego|despu[eé]s|and then|then|y (?:me )?(?:arm|hac|mostr|pas)\w*)\b|\b(?:cu[aá]l(?:es)?|qui[eé]n(?:es)?|d[ií]me|decime|what|which|who)\b", re.I)
+_holo_after: dict = {}  # "dime X y luego armame un holo": drawn from the answer when it comes
+
+
+def holo_intent(text: str) -> dict:
+    """What he wants, read by one small no-tools call (~1.6k tokens, ~3 s) instead of guessing from words: for
+    requests the quick word rules can't be sure of ("son los 5 mejores juegos y luego me armas un holo porfa")."""
+    used: dict = {}
+    try:
+        got = brain.quick(HOLO_INTENT.format(text=text[:400], user=brain.last["user"][-300:], answer=brain.last["answer"][:900]), usage=used, timeout=25)
+        m = re.search(r"\{.*\}", got, re.S)
+        spec = json.loads(m.group(0)) if m else {}
+    except Exception as e:  # noqa: BLE001
+        print("holo intent:", type(e).__name__, e)
+        spec = {}
+    spec["tokens"] = used
+    if spec.get("kind") not in ("model", "chart", "surprise", "unclear"):
+        spec["kind"] = "unclear"
+    return spec
+
+
+def _holo_answered(user: str, answer: str) -> None:
+    """After the agent answered the question part of "dime X y luego armame un holo": the hologram, from that answer."""
+    job = dict(_holo_after)
+    if not job or time.time() - job.get("at", 0) > 300:
+        return
+    _holo_after.clear()
+
+    def run() -> None:
+        es = job["lang"] == "es"
+        say_es = es and not settings.load().get("speak_english")
+        tell = announce["done"] or (lambda _s, _f: None)
+        if holochart.parse(answer)[0]:
+            said = holo_chart(job["text"], es, say_es, tell, prefer_last=True, title=job.get("title") or "")
+        else:
+            spec = holo_intent(job["text"])
+            said = holo_reply(f"holograma de {spec['search']}", job["lang"]) if spec.get("kind") == "model" and spec.get("search") else None
+        if said:
+            tell(said, said)
+    _in_thread(run)
+
+
+brain.after_answer.append(_holo_answered)
+
+
 def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = None) -> str | None:
     """A hologram request. A real Sketchfab model is tried first, right here: found within a few seconds, the answer IS
     "here it is". No real model: he's asked before the worker builds one (that costs ~100-300k tokens). Charts and
@@ -675,32 +730,48 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
     _holo_offer.clear()
     surprise = holo_surprise(text)
     what = "" if surprise else holo_subject(text)
-    name = what.title() if what.islower() else what
+    request = text  # what the worker gets if he says "sí, modelalo"
+    charty = re.search(r"gr[aá]fic|chart|graph|diagram|estad[ií]st|barras|circular|torta", text, re.I)
+    # sure from the words alone: "holo de un Audi R8", "un gráfico de barras: enero 10...", "un holo sorpresa"
+    sure = (surprise and not _SEQUENCE.search(text)) or (charty and holochart.parse(text)[0]) or \
+        (what and not charty and len(what.split()) <= 5 and len(text.split()) <= 14 and not _SEQUENCE.search(text))
+    intent: dict = {}
+    if not sure:  # anything else: read it properly (one small call), never guess
+        intent = holo_intent(text)
+        kind = intent["kind"]
+        if intent.get("answer_first"):  # the agent answers the question; the hologram is drawn from that answer
+            _holo_after.update(text=text, lang=lang, at=time.time(), title=str(intent.get("title") or "")[:70])
+            brain.note("he asked a question AND for a hologram of it: answer ONLY the question, in words. JARVIS draws the "
+                       "hologram from your answer by itself right after: don't make any hologram, chart, file or web page")
+            return None
+        if kind == "unclear":
+            return "¿De qué lo quiere, señor?" if es else "Of what, sir?"
+        if kind == "chart":
+            return holo_chart(brain.last["user"] if intent.get("uses_previous") and brain.last["user"] else text, es, say_es, tell,
+                              prefer_last=bool(intent.get("uses_previous")), title=str(intent.get("title") or "")[:70])
+        surprise = kind == "surprise"
+        what = "" if surprise else str(intent.get("search") or "").strip()[:80]
+        if not what and not surprise:
+            return "¿De qué lo quiere, señor?" if es else "Of what, sir?"
+        if intent.get("uses_previous") and brain.last["user"]:
+            request = brain.last["user"]
+    elif charty:
+        return holo_chart(text, es, say_es, tell)  # drawn here from his numbers: no agent, no tokens
+    name = str(intent.get("spoken") or "").strip() or (what.title() if what.islower() else what)
     shown = {i.get("query") for i in holo._index()[:12]}  # a surprise isn't something he just saw
     picks = [p for p in random.sample(HOLO_SURPRISES, len(HOLO_SURPRISES)) if p[1].lower() not in shown][:4] if surprise else []
     if surprise and not picks:
         picks = random.sample(HOLO_SURPRISES, 4)
-    request = text  # what the worker gets if he says "sí, modelalo"
-    charty = r"gr[aá]fic|chart|graph|diagram|datos|\bdata\b|estad[ií]st|ventas|gastos|sales|barras|circular|torta"
-    if not what and not surprise and not re.search(charty, text, re.I) and brain.last["user"]:
-        prev = brain.last["user"]  # "hacelo en un holo", "eso en holograma": what we were just talking about
-        if re.search(charty, prev, re.I) or holochart.parse(brain.last["answer"])[0]:
-            return holo_chart(prev, es, say_es, tell, prefer_last=True)
-        what = holo_subject(prev) if _HOLO.search(prev) else ""
-        name = what.title() if what.islower() else what
-        request = prev
-    if re.search(charty, text, re.I):
-        return holo_chart(text, es, say_es, tell)  # drawn here from the conversation's numbers: no agent, no tokens
-    if not what and not surprise:
-        return "¿De qué lo quiere, señor?" if es else "Of what, sir?"
     _holo_bg["busy"] = True
     said = {"es": name, "en": name}
     ready = (lambda es_: (f"Listo, señor: {said['es']}." if es_ else f"There you go, sir: {said['en']}.") if not surprise else
              (f"Le elegí {said['es']}, señor." if es_ else f"I picked {said['en']} for you, sir."))
     nothing = (lambda es_: ("No pude traerle una sorpresa ahora, señor. Dígame qué quiere ver." if es_ else
                             "I couldn't get you a surprise right now, sir. Tell me what you'd like to see.")) if surprise else \
-        (lambda es_: f"No encontré un modelo real de {name}, señor. ¿Lo modelo yo? Gasta bastantes tokens." if es_
-               else f"I found no real model of {name}, sir. Shall I build one? It takes quite a few tokens.")
+        (lambda es_: ("No entendí bien qué mostrar, señor. ¿De qué lo quiere?" if es_ else "I didn't quite get what to show, sir. Of what?")
+         if unsure["yes"] else f"No encontré un modelo real de {name}, señor. ¿Lo modelo yo? Gasta bastantes tokens." if es_
+         else f"I found no real model of {name}, sir. Shall I build one? It takes quite a few tokens.")
+    unsure = {"yes": False}
     first: dict = {"answered": False, "found": None}
     lock, decided = threading.Lock(), threading.Event()
 
@@ -717,6 +788,16 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
                     if picks:
                         said.update(es=es_name, en=en_name)
                     break
+            if not got.get("entry") and got.get("error") != "NO_TOKEN" and not picks and not intent:  # the words misled: read it properly once
+                again = holo_intent(text)
+                if again["kind"] == "model" and again.get("search") and again["search"].lower() != what.lower():
+                    for q in holo_queries(again["search"]):
+                        got = holo.find(q, strict=True)
+                        if got.get("entry"):
+                            said.update(es=again.get("spoken") or again["search"], en=again["search"])
+                            break
+                elif again["kind"] != "model":
+                    unsure["yes"] = True  # don't offer to build a guess
             entry = got.get("entry")
             if entry:  # the view picks it up in ~1 s: he's told now, while it loads, not after it confirms
                 open_holo()
@@ -724,7 +805,7 @@ def holo_reply(text: str, lang: str, done: Callable[[str, str], None] | None = N
                 why = ("he asked for a surprise hologram of your choice, so you picked" if surprise else "he asked for a hologram, so you showed")
                 brain.note(f"{why} '{entry.get('title')}' (a real Sketchfab model{', by ' + entry['credit'] if entry.get('credit') else ''}) "
                            "in the Holo view. If he asks why, it's your pick: say so naturally (well-known, looks great in 3D)")
-            elif not surprise:  # (a surprise that found nothing isn't worth tokens: he just hears so)
+            elif not surprise and not unsure["yes"]:  # (a surprise that found nothing isn't worth tokens: he just hears so)
                 _holo_offer.update(text=request, at=time.time())
             with lock:
                 late, first["found"] = first["answered"], bool(entry)
