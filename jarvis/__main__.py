@@ -123,6 +123,8 @@ def app(with_voice: bool) -> None:
         phrase = dict(getattr(parts["ears"], "last_turn", {})) if voice and parts["ears"] else {}  # this phrase's, before the next one
         with turn:
             orb.set_state("thinking")
+            from . import actions
+            actions.begin(text)  # one task: the shortcut, the small questions and the agent's turn for this phrase (panel: Actions)
             while parts["brain"] is None:
                 time.sleep(0.3)
             t0 = time.time()
@@ -365,6 +367,10 @@ def app(with_voice: bool) -> None:
             from .voice import ClapDetector
             parts["ears"].claps = ClapDetector(clapped)
             parts["ears"].on_barge = stop_all  # talking over him stops the whole answer, not just this sentence
+            if s.get("esc_stop", True):  # Esc twice stops him; the mouse stops the copilot's hands (jarvis/stopkeys.py)
+                from . import stopkeys
+                threading.Thread(target=stopkeys.watch, daemon=True, name="stopkeys",
+                                 args=(stop_all, lambda: turn.locked() or bool(parts["ears"] and parts["ears"].speaking))).start()
             text, spoken = GREETING[lang]
             if not settings.IDENTITY.exists() and settings.load()["agent"]["kind"] != "claude-cli":
                 from .brain import asked

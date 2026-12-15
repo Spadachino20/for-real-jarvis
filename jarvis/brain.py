@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import guard, settings
+from . import actions, guard, settings
 
 SCREENSHOT = settings.DATA / "screen.jpg"
 # "look at my screen", "what do you see", "mirá mi pantalla", "fijate", "¿qué ves?"
@@ -195,6 +195,7 @@ class ClaudeCLI:
                                                     "data": b["image_url"]["url"].split(",", 1)[1]}} for b in content]
         said = content if isinstance(content, str) else content[0]["text"]
         spoken, answer = guard.plain(said), []
+        task, used, msgs, cur, t0 = actions.begin(spoken), {}, {}, None, time.time()
         if guard.turn(said, self.last):  # so he doesn't doubt it either
             self.handoff = (self.handoff or "") + "[JARVIS's brake: his yes was understood. Run what you were asking about, now.]"
         if self.handoff:
@@ -231,13 +232,24 @@ class ClaudeCLI:
                 except ValueError:
                     continue
                 if e.get("type") == "stream_event":
-                    d = e["event"].get("delta") or {}
+                    ev = e["event"]
+                    if ev.get("type") == "message_start":  # one API call (a turn with tools makes several): its tokens
+                        cur = (ev.get("message") or {}).get("id") or f"m{len(msgs)}"
+                        msgs[cur] = dict((ev.get("message") or {}).get("usage") or {})
+                    elif ev.get("type") == "message_delta" and cur in msgs:
+                        msgs[cur].update({k: v for k, v in (ev.get("usage") or {}).items() if isinstance(v, int)})
+                    d = ev.get("delta") or {}
                     if d.get("type") == "text_delta" and d.get("text"):
                         answer.append(d["text"])
                         yield d["text"]
                 elif e.get("type") == "assistant" and (u := e["message"].get("usage")):
                     self.ctx = sum(u.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+                    msgs.setdefault(e["message"].get("id") or f"a{len(msgs)}", dict(u))
                 elif e.get("type") == "result":
+                    for u in msgs.values():
+                        actions.add_usage(used, u)
+                    actions.log("turn", spoken, self.model, used, task=task, ok=not e.get("is_error"),
+                                note=f"{len(msgs)} model calls" if len(msgs) > 1 else "", ms=(time.time() - t0) * 1000)
                     if e.get("is_error") and re.search(r"authenticat|log ?in|oauth|401", str(e.get("result")), re.I):
                         print(time.strftime("%H:%M:%S"), "light house:", str(e.get("result"))[:120])
                         self.stop()  # a logged-out claude stays logged out: the next question opens a new one
@@ -267,15 +279,11 @@ def subagents_busy(quiet: int = 120) -> bool:
 
 
 TALKS = settings.DATA / "talks"  # what you two said, one file per day (only on this PC)
-# worth the bigger model (agent.model_hard): thinking, not doing
-_HARD = re.compile(r"\b(?:anali[zc]\w*|compar[aáeo]\w*|investig\w*|planific\w*|estrategia|pens[aá] bien|piensa bien|a fondo|paso a paso|pros y contras|"
-                   r"analy[sz]e\w*|compare|research|strategy|think (?:hard|carefully)|in depth|step by step|pros and cons)\b", re.I)
 
 
-def _model(a: dict, spoken: str = "") -> str:
-    if a.get("model_hard") and len(spoken.split()) > 4 and _HARD.search(spoken):
-        return a["model_hard"]
-    return a["model"] if str(a.get("model", "")).startswith("claude") else "claude-haiku-5-5"
+def _model(a: dict, spoken: str = "", kind: str = "chat") -> str:
+    """Haiku for the everyday, Sonnet when he asks to think, Opus when he asks for the deepest (jarvis/actions.py)."""
+    return actions.pick(kind, spoken, a)
 
 
 def _claude(a: dict) -> list[str]:
@@ -451,7 +459,9 @@ def ask(content, timeout: int = 300, session: str | None = None, usage: dict | N
             text = content if isinstance(content, str) else content[0]["text"]
             import os
             fmt = ["--output-format", "json"] + (["--max-turns", str(max_turns)] if max_turns else [])  # json: its tokens get counted
-            r = subprocess.run(_claude(a) + fmt + ["--no-session-persistence", "--model", _model(a, (about if about is not None else text) if session != "memory" else "")], input=text,
+            kind, t0 = actions.kind_of(session), time.time()
+            model = _model(a, (about if about is not None else text) if session != "memory" else "", kind)
+            r = subprocess.run(_claude(a) + fmt + ["--no-session-persistence", "--model", model], input=text,
                                cwd=workdir or a.get("workspace") or None, capture_output=True, env={**os.environ, "JARVIS_SIDE_TASK": "1"},
                                text=True, encoding="utf-8", timeout=timeout,
                                creationflags=subprocess.CREATE_NO_WINDOW)
@@ -461,6 +471,8 @@ def ask(content, timeout: int = 300, session: str | None = None, usage: dict | N
                 return r.stdout.strip()
             used = tokens_of(data)
             count_side(used)
+            actions.log("side", f"{kind}: {about or text}", model, used, task=actions.current(120) or actions.begin(f"{kind}: {about or text}"),
+                        ok=not data.get("is_error"), ms=(time.time() - t0) * 1000)
             if usage is not None:
                 usage.update(used)
             return str(data.get("result") or "").strip()
@@ -472,6 +484,8 @@ def ask(content, timeout: int = 300, session: str | None = None, usage: dict | N
     r.raise_for_status()
     if usage is not None:
         usage.update(tokens_of(r.json()))
+    if used := tokens_of(r.json()):  # OpenClaw/Hermes pick their own model: tokens, no price
+        actions.log("side" if session else "turn", guard.plain(content if isinstance(content, str) else content[0]["text"]), a["model"], used)
     answer = (r.json()["choices"][0]["message"]["content"] or "").strip()
     if not session:  # a side task (memory, quick data...) isn't part of the conversation
         _remember(content, answer)
@@ -490,13 +504,15 @@ def quick(prompt: str, usage: dict | None = None, timeout: int = 60) -> str:
     empty.mkdir(parents=True, exist_ok=True)
     cmd = [shutil.which("claude") or "claude", "-p", "--tools", "", "--system-prompt", "Answer with JSON only.",
            "--disable-slash-commands", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
-           "--output-format", "json", "--model", "claude-haiku-5-5", "--max-turns", "1"]
+           "--output-format", "json", "--model", (model := _model(a, "", "quick")), "--max-turns", "1"]
+    t0 = time.time()
     r = subprocess.run(cmd, input=prompt, cwd=empty, capture_output=True, text=True, encoding="utf-8", timeout=timeout,
                        env={**os.environ, "JARVIS_SIDE_TASK": "1"}, creationflags=subprocess.CREATE_NO_WINDOW)
     try:
         data = json.loads(r.stdout)
     except ValueError:
         return r.stdout.strip()
+    actions.log("quick", prompt, model, tokens_of(data), ms=(time.time() - t0) * 1000)
     if usage is not None:
         usage.update(tokens_of(data))
     return str(data.get("result") or "").strip()
@@ -739,7 +755,9 @@ class Brain:
 
 if __name__ == "__main__":
     _a = {"model": "claude-haiku-5-5", "model_hard": "claude-sonnet-5-5"}
-    assert _model(_a, "analizá bien los pros y contras de esto") == "claude-sonnet-5-5" and _model(_a, "poné música") == _model({}, "analizá bien esto otro sí") == "claude-haiku-5-5"
+    assert _model(_a, "analizá bien los pros y contras de esto") == "claude-sonnet-5-5" and _model(_a, "poné música") == "claude-haiku-5-5"
+    assert _model({}, "analizá bien esto otro sí") == "claude-sonnet-5-5" and _model(_a, "investigá a fondo cómo funciona esto") == "claude-opus-5-5"
+    assert _model(_a, "investigá a fondo cómo funciona esto", "quick") == "claude-haiku-5-5"
     assert with_screen("what time is it?") == "what time is it?"
     assert list(sentences(["Hello, s", "ir. It is", " 8. All good"])) == ["Hello, sir.", "It is 8.", "All good"]
     assert list(sentences(["The Toyota Corolla, sir", ", with 50 million sold. Yes"])) == ["The Toyota Corolla,", "sir, with 50 million sold.", "Yes"]

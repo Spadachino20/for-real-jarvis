@@ -27,5 +27,16 @@ jobs:
         run: python -m jarvis.addressed
       - name: One place for the shortcuts (intent.py)
         run: python -m jarvis.intent
+      - name: Which model each action uses, and the action log (actions.py)
+        run: python -m jarvis.actions
+      - name: The PC skill parses, and the click ring compiles (pc.ps1)
+        shell: powershell
+        run: |
+          $errs = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD\skills\jarvis-pc\pc.ps1", [ref]$null, [ref]$errs)
+          if ($errs) { $errs | ForEach-Object { Write-Error $_.Message }; exit 1 }
+          $src = Get-Content -Raw "$PWD\skills\jarvis-pc\pc.ps1"
+          if ($src -notmatch "(?s)@'\r?\n(using System\.Drawing;.*?)\r?\n'@") { Write-Error "Ring source not found"; exit 1 }
+          Add-Type -TypeDefinition $Matches[1] -ReferencedAssemblies System.Windows.Forms, System.Drawing
       - name: The exam (every self-check at once)
         run: python -m jarvis.exam
