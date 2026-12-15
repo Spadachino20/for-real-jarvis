@@ -174,6 +174,9 @@ def log(kind: str, what: str, model: str = "", used: dict | None = None, task: s
     return line
 
 
+QUIET = {"music status", "pc-status", "modes"}  # reads the panel polls: pc.ps1 doesn't log them, and older lines are skipped
+
+
 def recent(n: int = 400) -> list[dict]:
     try:
         lines = LOG.read_text(encoding="utf-8", errors="replace").splitlines()[-n:]
@@ -182,9 +185,11 @@ def recent(n: int = 400) -> list[dict]:
     out = []
     for raw in lines:
         try:
-            out.append(json.loads(raw))
+            r = json.loads(raw)
         except ValueError:
             continue
+        if not (r.get("kind") == "pc" and str(r.get("what", "")).strip().lower() in QUIET):
+            out.append(r)
     return out
 
 
@@ -247,6 +252,8 @@ if __name__ == "__main__":
         assert begin("abrí spotify") == t1 and current() == t1
         log("turn", "abrí Spotify", "claude-haiku-5-5", {"input": 3000, "output": 40, "cached": 2500})
         log("pc", "open spotify", ms=900)
+        for _ in range(3):
+            log("pc", "music status")  # what pc.ps1 wrote before it stopped logging the panel's polls
         NOW.write_text(json.dumps({"id": "old", "t": 0}))
         t2 = begin("analizá los pros y contras del Corolla")
         assert t2 != t1
