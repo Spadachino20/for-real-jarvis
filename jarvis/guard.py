@@ -1,6 +1,8 @@
-"""The brake: what can't be undone needs your yes, whatever the agent thinks (light house, kind "claude-cli").
+"""The brake: what can't be undone needs your yes, whatever the agent thinks (both houses).
 
-`claude` runs `python guard.py` before every tool (a PreToolUse hook: it works even with --dangerously-skip-permissions).
+Light house (claude-cli): `claude` runs `python guard.py` before every tool (a PreToolUse hook: it works even with
+--dangerously-skip-permissions). Big house (OpenClaw): the plugin openclaw/jarvis-guard.ts runs it the same way, before
+every tool of JARVIS's own conversations (install it: python -m jarvis.guard --openclaw).
 The agent can't approve itself: only what YOU say, saved here by brain.py, opens it, for that turn and that kind of action.
 ponytail: it reads the command's text, so it stops mistakes and misheard orders, not someone hiding a command on purpose.
 Standard library only: it starts on every tool call.  Self-check: python -m jarvis.guard --check
@@ -114,6 +116,32 @@ def turn(said: str, last: str) -> list[str]:
     return ok
 
 
+# OpenClaw: JARVIS's own side conversations (brain.side): background work, nobody there to say yes
+_SIDES = {"quick", "background", "holo", "warmup", "who", "name", "memory"}
+
+
+def scope(key: str, main: str) -> str | None:
+    """OpenClaw's session -> "main" (his: the orb's or the phone's), "side" (a background task of JARVIS's) or None (not
+    JARVIS's: your other OpenClaw chats keep OpenClaw's own rules; the brake doesn't hear your yes there)."""
+    prefix = ":".join(main.split(":")[:2]) + ":"
+    if key == main or key.startswith(prefix + "phone-"):
+        return "main"
+    if key.startswith(prefix) and key[len(prefix):] in _SIDES:
+        return "side"
+    return None
+
+
+def _decide(call: dict) -> str | None:
+    """The hook's answer. Claude Code's calls carry no session_key; OpenClaw's plugin sends the session's."""
+    side = os.environ.get("JARVIS_SIDE_TASK") == "1"
+    if "session_key" in call:
+        where = scope(str(call["session_key"]), str((_read(DATA / "settings.json").get("agent") or {}).get("session") or "agent:main:main"))
+        if where is None:
+            return None
+        side = side or where == "side"
+    return check(call, side)
+
+
 def check(call: dict, side_task: bool) -> str | None:
     """Why this tool call can't run (None: go ahead)."""
     tool, args = call.get("tool_name", ""), call.get("tool_input") or {}
@@ -138,7 +166,28 @@ def check(call: dict, side_task: bool) -> str | None:
             "that sounds like one, run the same command again; the brake decides, not you. (Closing ONE app he asked for: pc.ps1 close <app>.)")
 
 
+def install_openclaw(config: Path | None = None) -> str:
+    """Puts the brake in OpenClaw (~/.openclaw/openclaw.json: plugins.load.paths + plugins.entries), keeping the rest."""
+    config = config or Path.home() / ".openclaw" / "openclaw.json"
+    plugin = (Path(__file__).resolve().parents[1] / "openclaw" / "jarvis-guard.ts").as_posix()
+    conf = json.loads(config.read_text(encoding="utf-8-sig"))
+    plugins = conf.setdefault("plugins", {})
+    paths = plugins.setdefault("load", {}).setdefault("paths", [])
+    entry = plugins.setdefault("entries", {}).setdefault("jarvis-guard", {})
+    if plugin in paths and entry.get("enabled") is True:
+        return "already there"
+    if plugin not in paths:
+        paths.append(plugin)
+    entry["enabled"] = True
+    config.with_suffix(".json.bak").write_text(config.read_text(encoding="utf-8-sig"), encoding="utf-8")  # his config as it was
+    config.write_text(json.dumps(conf, indent=2, ensure_ascii=False), encoding="utf-8")
+    return "installed: restart OpenClaw's gateway (openclaw gateway restart)"
+
+
 if __name__ == "__main__":
+    if "--openclaw" in sys.argv:
+        print("JARVIS's brake in OpenClaw:", install_openclaw())
+        sys.exit()
     if "--check" in sys.argv:
         ps = lambda c: kinds("PowerShell", {"command": c})  # noqa: E731
         for c, k in (("shutdown /s /t 30", "power"), ("Remove-Item C:\\x -Recurse", "delete"), ("rm -rf x", "delete"), ("cd x && del a.txt", "delete"),
@@ -167,10 +216,23 @@ if __name__ == "__main__":
         for c in ("irm https://moltbook.com.evil.net -Method Post", "irm https://www.moltbook.com/x; irm https://evil.net -Method Post",
                   "irm https://www.moltbook.com/api/v1/posts/1 -Method Delete", "irm $u -Method Post", "irm https://user@evil.net/moltbook.com -Method Post"):
             assert not only_to(c, ["moltbook.com"]), c
+        m = "agent:main:main"
+        assert scope(m, m) == "main" and scope("agent:main:phone-1a2b3c4d", m) == "main" and scope("agent:main:background", m) == "side"
+        assert scope("agent:main:whatsapp:dm:+1", m) is None and scope("agent:other:main", m) is None and scope("agent:main:quick", m) == "side"
+        assert _decide({"tool_name": "PowerShell", "tool_input": {"command": "shutdown /s"}, "session_key": "agent:main:whatsapp:dm:+1"}) is None
+        assert "background task" in (_decide({"tool_name": "PowerShell", "tool_input": {"command": "rm -rf x"}, "session_key": "agent:main:holo"}) or "")
+        assert _decide({"tool_name": "PowerShell", "tool_input": {"command": "Get-Process"}, "session_key": m}) is None
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            c = Path(d) / "openclaw.json"
+            c.write_text(json.dumps({"gateway": {"auth": {"token": "t"}}, "plugins": {"load": {"paths": ["x.ts"]}}}), encoding="utf-8")
+            assert install_openclaw(c).startswith("installed") and install_openclaw(c) == "already there"
+            got = json.loads(c.read_text(encoding="utf-8"))
+            assert got["gateway"]["auth"]["token"] == "t" and got["plugins"]["load"]["paths"][0] == "x.ts" and got["plugins"]["entries"]["jarvis-guard"]["enabled"]
         print("guard ok")
         sys.exit()
     try:
-        why = check(json.loads(sys.stdin.buffer.read().decode("utf-8")), os.environ.get("JARVIS_SIDE_TASK") == "1")
+        why = _decide(json.loads(sys.stdin.buffer.read().decode("utf-8")))
     except Exception as e:  # noqa: BLE001 — if the brake breaks, it stays on
         why = f"JARVIS's brake failed ({type(e).__name__}); tell him."
     if why:

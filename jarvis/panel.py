@@ -75,8 +75,8 @@ def _ps(*args: str, timeout: int = 20) -> str:
 
 
 # "Abre Spotify", and how the ears mishear it ("Al Spotify", "Habré Spotify"). One app and nothing else: anything longer is the agent's
-_OPEN = re.compile(r"^\W*(?:(?:por favor|please|quiero que|pod[eé]s|puedes|can you)\W+)*(abr[a-zéí]{0,3}|[aá]breme|habr[a-zéí]{0,3}|abra|al|"
-                   r"ejecuta|ejecut[aá]|inicia|lanza|open|launch)\s+(?:el |la |mi |the |my )?([\w.+&' -]{2,28}?)(?:\W+(?:por favor|please|se[nñ]or))?\W*$", re.I)
+_OPEN = re.compile(r"^\W*(?:(?:por favor|please|quiero que|pod[eé]s|puedes|can you|che|dale|ey|hey|jarvis)\W+)*(abr[a-zéí]{0,3}|[aá]breme|habr[a-zéí]{0,3}|abra|al|"
+                   r"ejecuta|ejecut[aá]|inicia|lanza|open|launch)\s+(?:el |la |mi |the |my )?([\w.+&' -]{2,28}?)(?:\W+(?:por favor|porfa|porfis|plis|pls|xfa|please|se[nñ]or|ya|ahora|r[aá]pido|rapidito|che))*\W*$", re.I)
 
 
 def open_reply(text: str, lang: str = "en") -> str | None:
@@ -315,7 +315,10 @@ def _in_thread(f: Callable[[], None]) -> None:
     threading.Thread(target=f, daemon=True).start()
 
 
-_MODE_WORDS = {"modo", "mode", "juguemos", "jugar", "jugamos", "lets", "let's", "play", "activa", "activar", "pon", "pone", "poné", "el", "la", "de", "a", "al", "jarvis", "hey", "on"}
+_MODE_WORDS = {"modo", "mode", "juguemos", "jugar", "jugamos", "lets", "let's", "play", "activa", "activar", "pon", "pone", "poné", "el", "la", "de", "a", "al", "jarvis", "hey", "on",
+               # how he says it out loud: "pasame a modo trabajo", "poneme el modo estudio porfa", "che activame modo forza"
+               "pasa", "pasame", "poneme", "ponme", "ponele", "activame", "arranca", "arrancame", "cambia", "cambiame", "metete", "entra", "en", "che", "dale",
+               "porfa", "porfis", "plis", "xfa", "please", "ya", "ahora", "senor"}
 
 
 def mode_for(text: str) -> dict | None:

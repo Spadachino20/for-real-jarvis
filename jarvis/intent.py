@@ -9,7 +9,8 @@ Two steps:
    "ventilador", "luces", "temperatura"...), ONE small no-tools question (brain.quick: ~1k tokens, a couple of seconds)
    rewrites it into the phrase that shortcut understands ("poneme lo de trabajar" -> "modo trabajo"), and the rules run
    once more on that. It may only reword: a number or a name that you didn't say is never added. Everything else goes
-   to your agent untouched. Off with settings "understand_unsure": false.
+   to your agent untouched. Only on the light house (claude-cli), where that call is cheap; never for questions, files,
+   several steps or the room's lights. Off with settings "understand_unsure": false ("always": on any agent).
 
 Self-check (no agent, no tokens):  python -m jarvis.intent
 """
@@ -112,8 +113,17 @@ SHORTCUTS: list[tuple[str, Callable[[str, str, dict], str | None]]] = [
 REWORDABLE = {"mode", "open", "metrics", "house", "copilot"}
 
 _HINT = re.compile(r"\bmod[oe]s?\b|\b(?:abr|[aá]br|ejecut|lanz|inici|open|launch|start)\w*|ventilad|cooler|\bfans?\b|\brgb\b|\bleds?\b|"
-                   r"\bluc(?:es|ecitas)\b|\blights?\b|temperatur|caliente|\bhot\b|\b(?:cpu|gpu|ram)\b|\bcompu\b|\bpc\b|"
-                   r"openclaw|casa (?:liviana|grande)|copilot", re.I)
+                   r"\b(?:cpu|gpu|ram)\b|\bcompu\b|\bpc\b|openclaw|casa (?:liviana|grande)|copilot", re.I)
+# sounds like a PC word but it's your agent's job: never reworded into a shortcut (a wrong shortcut is worse than a slower answer)
+#  - a question about the world, or help ("qué temperatura hace hoy", "mi pc anda lenta qué le pasa")
+#  - files, web, mail, sign-ins ("abrí el archivo de mate y resumilo", "iniciá sesión en mi correo")
+#  - several steps ("abrí steam y poné modo forza"), a time ("apagá la pc en una hora")
+#  - the room's lights ("apagá las luces": the RGB shortcut only when he says rgb/leds)
+_AGENTS = re.compile(r"\b(?:qu[eé] (?:es|le pasa|onda con\b(?!.*\b(?:cpu|gpu|ram)\b))|por ?qu[eé]|para qu[eé]|c[oó]mo (?:hago|se|puedo)|cu[aá]nt[oa]s?|"
+                     r"cu[aá]ndo|d[oó]nde|qui[eé]n|lent[oa]|trab[oó]|colg|tild|archivo|carpeta|descargas|documento|tarea|correo|mail|sesi[oó]n|"
+                     r"p[aá]gina|web|link|video|youtube|clima|hace (?:fr[ií]o|calor)|hoy|ma[nñ]ana|hora|minuto|resum|busc|explic|"
+                     r"y|e|luego|despu[eé]s|and|then|cuarto|pieza|habitaci[oó]n|living|luz|luces|lights?)\b", re.I)
+
 _REWORD = """You route a short request to a PC assistant. Decide if it asks for ONE of these local shortcuts, and if so rewrite it
 into the phrase that shortcut understands. Do not answer the request.
 
@@ -121,7 +131,8 @@ Shortcuts and the phrases they understand:
 - "mode": run one of the user's modes. Phrase: "modo <mode name>" / "<mode name> mode". The user's modes: {modes}.
   Only if the request clearly means one of these modes.
 - "open": open ONE app on the PC. Phrase: "abre <app>" / "open <app>" (just the app's name, 1-3 words). Not files, not websites, not several things.
-- "metrics": the PC's state, temperatures, fans or RGB lights. Phrases: "cómo va mi pc" / "how's my pc",
+- "metrics": THIS PC's state, its temperatures, its fans or its RGB lights (not the weather, not a room's lights,
+  not "why is it slow"). Phrases: "cómo va mi pc" / "how's my pc",
   "temperatura de la pc", "ventiladores al <N>%" / "fans to <N>%", "ventiladores en automático", "apagá las luces rgb",
   "luces rgb en <color>" / "rgb <color>".
 - "house": move the assistant between OpenClaw (big house) and the light house. Phrases: "mudate a openclaw", "volvé a la casa liviana".
@@ -146,7 +157,14 @@ def _plain(text: str) -> str:
 def worth_asking(text: str) -> bool:
     """Step 2 only for short phrases that sound like a PC shortcut: everything else goes straight to the agent."""
     words = text.split()
-    return 1 <= len(words) <= 10 and bool(_HINT.search(text))
+    return 1 <= len(words) <= 8 and bool(_HINT.search(text)) and not _AGENTS.search(text)
+
+
+def _cheap() -> bool:
+    """Step 2 is one small no-tools call only on the light house (claude-cli). On other agents brain.quick is a whole
+    agent run (with tools, ~10-20 s) before your agent even starts: it'd make JARVIS slow and could even act. There the
+    phrase goes straight to your agent, which knows the same shortcuts (skills jarvis-pc, jarvis-modes)."""
+    return settings.load()["agent"].get("kind") == "claude-cli" or settings.load().get("understand_unsure") == "always"
 
 
 def _numbers(text: str) -> set[str]:
@@ -167,7 +185,7 @@ def reword(text: str, lang: str, ask: Callable[[str], str] | None = None) -> tup
             return _cache[key]
     if ask is None:
         from . import brain
-        ask = lambda prompt: brain.quick(prompt, timeout=20)  # noqa: E731
+        ask = lambda prompt: brain.quick(prompt, timeout=8)  # longer and he notices: then the agent  # noqa: E731
     names = ", ".join(f'"{m.get("title") or m.get("id")}"' for m in settings.modes()) or "(none yet)"
     try:
         got = ask(_REWORD.format(modes=names, lang="Spanish" if lang == "es" else "English", text=text[:300]))
@@ -194,7 +212,7 @@ def local_reply(text: str, lang: str, *, say: Say | None = None, done: Done | No
     for _name, shortcut in SHORTCUTS:
         if reply := shortcut(text, lang, ctx):
             return reply
-    if not settings.load().get("understand_unsure", True) or not worth_asking(text):
+    if not settings.load().get("understand_unsure", True) or not worth_asking(text) or (ask is None and not _cheap()):
         return None
     to, phrase = reword(text, lang, ask)
     if to == "agent":
@@ -210,6 +228,13 @@ if __name__ == "__main__":
     assert worth_asking("poneme lo de trabajar en modo serio") and worth_asking("bajale a los ventiladores")
     assert not worth_asking("qué opinás de la película que vimos ayer con mi hermano en el cine")  # long and no hint
     assert not worth_asking("hola")
+    for t in ("qué temperatura hace hoy en santa cruz", "mi pc anda re lenta qué le pasa", "apagá las luces", "abrí el archivo de mate y resumilo",
+              "abrí mi tarea de química", "abre la carpeta de descargas", "abrí steam y poné modo forza", "apagá la pc en una hora",
+              "iniciá sesión en mi correo", "abrime el youtube", "la pc se trabó", "qué es el modo de producción capitalista", "temperatura",
+              "prendé la luz del cuarto"):
+        assert not worth_asking(t), t  # the agent's: a wrong shortcut is worse than a slower answer
+    for t in ("pasame a modo juego", "bajale a los ventiladores", "abrí la calculadora", "qué onda con mi ram", "abrime el chrome porfa"):
+        assert worth_asking(t), t
     assert accept("ponele el modo de laburo", "mode", "modo trabajo")
     assert not accept("bajale a los ventiladores", "metrics", "ventiladores al 30%")  # 30 wasn't said
     assert accept("ventiladores a 40 porfa che", "metrics", "ventiladores al 40%")
