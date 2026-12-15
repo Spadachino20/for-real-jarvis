@@ -199,9 +199,9 @@ def app(with_voice: bool) -> None:
                 reply = ("No tengo un modo trabajo todavía, señor. Pídame que lo creemos." if es
                          else "I don't have a work mode yet, sir. Ask me to set one up.")
             else:
-                from .panel import run_mode
+                from .panel import ask_first, run_mode
                 title = mode.get("title") or mode["id"]
-                reply = run_mode(mode["id"], by="a double clap") or (f"Modo {title} activado, señor." if es else f"Activating {mode.get('title_en', 'work' if want == 'auto' else title)} mode, sir.")  # claps are deliberate: no "shall I?"
+                reply = ask_first(mode, "a double clap", es) or run_mode(mode["id"], by="a double clap") or (f"Modo {title} activado, señor." if es else f"Activating {mode.get('title_en', 'work' if want == 'auto' else title)} mode, sir.")  # one that closes apps asks first: a mic pop once passed for claps
             orb.show("JARVIS", reply)
             parts["ears"].speak(reply)
         finally:
@@ -250,9 +250,10 @@ def app(with_voice: bool) -> None:
             ctypes.windll.user32.keybd_event(key, 0, 0, 0)
             ctypes.windll.user32.keybd_event(key, 0, 2, 0)
         elif name == "cuernos":  # settings "horns_mode" (default: juego)
-            from .panel import run_mode
+            from .panel import ask_first, run_mode
             if mode := next((m for m in settings.modes() if m.get("id") == settings.load().get("horns_mode", "juego")), None):
-                said(run_mode(mode["id"], by="the horns gesture") or f"Activating {mode.get('title_en', mode.get('title') or mode['id'])} mode, sir.")
+                es = lang == "es" and not settings.load()["speak_english"]
+                said(ask_first(mode, "the horns gesture", es) or run_mode(mode["id"], by="the horns gesture") or f"Activating {mode.get('title_en', mode.get('title') or mode['id'])} mode, sir.")
         elif name == "pulgar arriba":  # "yes" to his question
             from .panel import _pending
             if _pending:

@@ -971,6 +971,23 @@ def mode_reply(text: str, lang: str = "en") -> str | None:
     return run_mode(mode["id"]) or (f"Modo {mode.get('title') or mode['id']}, señor." if es else f"{mode.get('title') or mode['id']} mode, sir.")
 
 
+def ask_first(mode: dict, by: str, es: bool) -> str | None:
+    """Claps or a gesture started a mode that closes apps (or has "confirm"): ask first, the next "sí" runs it.
+    Returns the question, or None when the mode can just run. A pop in the mic once ran Juego and closed everything."""
+    close = mode.get("close") or []
+    if not (close or mode.get("confirm")):
+        return None
+    title = mode.get("title") or mode["id"]
+    _pending.update(run=lambda: run_mode(mode["id"], by=by) or (f"Modo {title}, señor." if es else f"{title} mode, sir."),
+                    at=time.time())
+    apps = ", ".join(str(a).split(".")[0] for a in (close if isinstance(close, list) else [close])[:4])  # WhatsApp.Root -> WhatsApp
+    if not apps:
+        return mode["confirm"]
+    if es:
+        return f"Modo {title}: cierra {apps}. ¿Sigo, señor?"
+    return f"{title} mode closes {apps}. Shall I, sir?"
+
+
 def run_mode(mode_id: str, leaving: bool = False, by: str = "the panel or a voice shortcut") -> str | None:
     mode = next((m for m in settings.modes() if m.get("id") == mode_id), None)
     if mode is None:
