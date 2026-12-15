@@ -34,6 +34,7 @@ VOICES = {
 SAMPLE = {"en": "Good afternoon, sir. All systems are online.", "es": "Buenas tardes, señor. Todos los sistemas en línea."}
 SPEED = 1.1
 FOLLOW_UP_SEC = 8   # after "Jarvis" alone or after an answer, keep listening without the name
+QUESTION_WAIT_SEC = 15  # after he asks you something ("¿Sigo?"): more time to answer, without the name
 
 # Per language: what Whisper hears, how you call him, and the short phrases that cut him off.
 # Stop phrases must be the WHOLE utterance, so "stop the music" is still a normal request.
@@ -271,6 +272,12 @@ class ClapDetector:
             threading.Thread(target=self.on_double, daemon=True).start()
             return True
         return False
+
+
+def asks(said: list[str]) -> bool:
+    """His last two sentences have a question: "¿Cierro Chrome? Después abro Claude." waits for your answer too
+    (only the last sentence used to count, so he went back to waiting for "Jarvis" and missed your "sí")."""
+    return "?" in " ".join(s for s in said[-2:] if s)
 
 
 def _paused(audio: np.ndarray, sec: float = 0.16) -> bool:
@@ -862,8 +869,8 @@ class Ears:
                 self._self_muted = False
                 self.mute(False)
             # he asked something ("¿Sigo?"): answer without the name. Otherwise back to waiting for "Jarvis"
-            asked = last.strip().rstrip(" .!").endswith("?") or settings.load().get("follow_up", False)
-            self._awake_until, self._asked = time.time() + FOLLOW_UP_SEC if asked else 0.0, asked
+            asked = asks(self.said) or settings.load().get("follow_up", False)
+            self._awake_until, self._asked = time.time() + (QUESTION_WAIT_SEC if asks(self.said) else FOLLOW_UP_SEC) if asked else 0.0, asked
             self._talk_until = time.time() + addressed.TALK_SEC
             self.state("listening" if asked else "idle")
 
@@ -1055,6 +1062,7 @@ if __name__ == "__main__":  # self-test (no audio needed)
     assert lost_name("¿Con qué modelo estás?", "Jarvis", False) == "¿Con qué modelo estás?"
     assert lost_name("¿Con qué modelo estás?", "Jarvis", False, trust=False) is None
     assert lost_name("con qué modelo estás", "con qué", True) is None
+    assert asks(["¿Cierro Chrome, señor?", "Después abro Claude."]) and asks(["Listo. ¿Algo más?"]) and not asks(["¿Qué hora es?", "Son las 3.", "Listo."])
     real_load, settings.load = settings.load, lambda: {"clap_mode": "juego", "clap_threshold": 0.35}  # claps on for this test
     hits = []
     claps = ClapDetector(lambda: hits.append(1))
