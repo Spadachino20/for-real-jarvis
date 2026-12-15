@@ -206,8 +206,10 @@ function LogAction([string]$what) {
 
 function Modes { if (Test-Path $ModesFile) { @((Get-Content $ModesFile -Raw -Encoding UTF8 | ConvertFrom-Json).modes) } else { @() } }
 
-# what you type, copy or send stays out of the log: only how long it was
-LogAction $(if ($Action -in "type", "copy", "whatsapp-me") { "$Action ($($Arg.Length) characters)" } else { "$Action $Arg $Steps".Trim() })
+# what you type, copy or send stays out of the log: only how long it was.
+# Reads that the panel asks every few seconds (music status, pc-status, modes) aren't actions: they'd bury the real ones.
+$quietRead = ($Action -eq "music" -and $Arg -eq "status") -or $Action -in "pc-status", "modes"
+if (-not $quietRead) { LogAction $(if ($Action -in "type", "copy", "whatsapp-me") { "$Action ($($Arg.Length) characters)" } else { "$Action $Arg $Steps".Trim() }) }
 switch ($Action.ToLower()) {
     "music" {
         $s = MediaSession
