@@ -279,7 +279,7 @@ you visit can press them.
 | `microphone` / `output` | Windows default | part of the device name (`python -m jarvis --mics` picks the best mic) |
 | `hotkey` | `ctrl+shift+j` | e.g. `ctrl+shift+f9`, `pause` |
 | `interruptible` | `true` | set `false` if you use speakers instead of headphones |
-| `understand_unsure` | `true` | a short phrase that sounds like a PC shortcut (a mode, an app, fans, lights, temperatures) but matches no rule gets ONE small question that rewords it ("poneme lo de trabajar" → "modo trabajo"); it never adds a number or a name you didn't say. `false` = straight to your agent |
+| `understand_unsure` | `true` | a short phrase that sounds like a PC shortcut (a mode, an app, fans, lights, temperatures) but matches no rule gets ONE small question that rewords it ("poneme lo de trabajar" → "modo trabajo"); it never adds a number or a name you didn't say. Only on the light house (`claude-cli`), where that question is cheap, and never for questions, files, several steps or the room's lights. `false` = straight to your agent, `"always"` = on any agent |
 | `whatsapp_contacts` | `[]` | names JARVIS may message by voice (your agent knows their numbers); always asks first |
 | `whatsapp_me` | `""` | your own number (`"+591..."`): "send me … on WhatsApp" goes to your chat with yourself through OpenClaw (`pc.ps1 whatsapp-me`), no confirmation; anyone else still asks |
 | `alerts` / `welcome_back` | `true` | PC alerts out loud / "welcome back" after 10 min away |
@@ -289,7 +289,7 @@ you visit can press them.
 | `agent.model_hard` | `""` | `claude-cli` only: a bigger model just for questions that need thinking (analyse, compare, plan) |
 | `agent.max_context` | `90000` | `claude-cli` only: past these tokens (and every new day) he starts a fresh conversation that knows the last of the old one; the rest stays in `data/talks` |
 | `send_ok` | `[]` | sites the agent may post to when you name them in the order ("post about X on Moltbook"): `["moltbook.com"]` |
-| `push_ok` | `[]` | the brake (`jarvis/guard.py`) asks your yes before shutting down, deleting, force-closing, sending, pushing, installing... (`claude-cli`); folders named here may be pushed without asking |
+| `push_ok` | `[]` | the brake (`jarvis/guard.py`) asks your yes before shutting down, deleting, force-closing, sending, pushing, installing... (both houses: `claude-cli` and OpenClaw, through `openclaw/jarvis-guard.ts`); folders named here may be pushed without asking |
 | `open_mic` | `false` | no wake word: orders only he can do ("abrí Forza") and follow-ups to what he just said; anything else is ignored, and your agent can stay silent (NO_REPLY). `jarvis/addressed.py` |
 | `open_mic: "all"` | | every phrase near the mic goes to your agent, which answers or stays silent by itself: it no longer misses what's for him, and costs one short turn per phrase
 | `barge_in` | `false` | with headphones: start talking over him and he goes quiet at once, and takes what you said as the next request (without headphones he'd cut himself) |

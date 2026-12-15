@@ -417,6 +417,26 @@ def tokens_of(data: dict) -> dict:
     return {"input": int(i), "output": int(o), "total": int(i + o), "cached": int(c)} if i or o else {}
 
 
+_YES_HEARD = "[JARVIS's brake: his yes was understood. Run what you were asking about, now.] "
+
+
+def _brake(content, session: str | None):
+    """OpenClaw: his words go to the brake first (guard.turn), as on the light house: only what HE says opens it.
+    Only his conversations (the orb's, the phone's): a side task can't say yes for him."""
+    if _agent()["kind"] != "openclaw" or (session and ":phone-" not in session):
+        return content
+    said = content if isinstance(content, str) else content[0]["text"]
+    try:
+        if not guard.turn(said, last["answer"]):
+            return content
+    except OSError as e:  # the brake's files: no yes is recorded, so it stays shut
+        print("brake:", e)
+        return content
+    if isinstance(content, str):
+        return _YES_HEARD + content
+    return [{**content[0], "text": _YES_HEARD + content[0]["text"]}] + content[1:]
+
+
 def ask(content, timeout: int = 300, session: str | None = None, usage: dict | None = None, about: str | None = None,
         workdir: str | None = None, max_turns: int | None = None) -> str:
     """session: another conversation of your agent (background tasks), so the main one stays free.
@@ -448,7 +468,7 @@ def ask(content, timeout: int = 300, session: str | None = None, usage: dict | N
         _remember(content, answer)
         return answer
     r = httpx.post(a["url"].rstrip("/") + "/v1/chat/completions", timeout=timeout, headers=_headers(session),
-                   json={"model": a["model"], "messages": _messages(content)})
+                   json={"model": a["model"], "messages": _messages(_brake(content, session))})
     r.raise_for_status()
     if usage is not None:
         usage.update(tokens_of(r.json()))
@@ -493,7 +513,7 @@ def ask_stream(content, timeout: int = 300):
         _remember(content, "".join(parts))
         return
     with httpx.stream("POST", a["url"].rstrip("/") + "/v1/chat/completions", timeout=timeout, headers=_headers(),
-                      json={"model": a["model"], "stream": True, "messages": _messages(content)}) as r:
+                      json={"model": a["model"], "stream": True, "messages": _messages(_brake(content, None))}) as r:
         r.raise_for_status()
         for line in r.iter_lines():
             if not line.startswith("data:"):
