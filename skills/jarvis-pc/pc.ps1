@@ -18,6 +18,8 @@
 #   holo <thing, in English>                    (a real 3D model from Sketchfab as a hologram in the panel's Holo view)
 #   holo-file <scene.js> [title]                (a 3D scene you wrote yourself, shown the same way)
 #   holo-snap                                   (pictures of the hologram: side, front, rear, top, 3/4 and photo-like angles, to compare with photos)
+# Every action leaves one line in data\actions.jsonl (the panel's Actions view), with the task JARVIS is working on.
+# click shows a ring where it's about to press for ~0.4 s (settings "click_ring": false turns it off).
 param([Parameter(Mandatory = $true)][string]$Action, [string]$Arg = "", [string]$Steps = "")
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8   # song titles and file names with accents arrive intact
@@ -161,8 +163,51 @@ public class FrjAcc {
     if ($s) { "music: $(MediaState $s)" + $(if (-not $pressed) { " (couldn't find the playlist's play button: resumed the last thing)" }) } else { "Spotify didn't start the music" }
 }
 
+function Setting([string]$name) {
+    try { (Get-Content (Join-Path $Root "data\settings.json") -Raw -Encoding UTF8 | ConvertFrom-Json).$name } catch { $null }
+}
+
+function Ring([int]$x, [int]$y) {
+    # a ring where JARVIS is about to click, so you see it coming; it never takes the focus or the click
+    if ((Setting "click_ring") -eq $false) { return }
+    try {
+        if (-not ("FrjPc.Ring" -as [type])) {
+            Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+using System.Drawing; using System.Windows.Forms;
+namespace FrjPc {
+    public class Ring : Form {
+        public Ring(int x, int y) {
+            FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual; ShowInTaskbar = false; TopMost = true;
+            BackColor = Color.Magenta; TransparencyKey = Color.Magenta; Bounds = new Rectangle(x - 34, y - 34, 68, 68);
+        }
+        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80 | 0x20; return p; } }
+        protected override void OnPaint(PaintEventArgs e) { using (Pen p = new Pen(Color.FromArgb(0, 200, 255), 5)) { e.Graphics.DrawEllipse(p, 5, 5, 57, 57); } }
+    }
+}
+'@
+        }
+        $f = New-Object FrjPc.Ring $x, $y
+        $f.Show(); $f.Refresh(); Start-Sleep -Milliseconds 400; $f.Close(); $f.Dispose()
+    } catch {}
+}
+
+function LogAction([string]$what) {
+    # one line in data\actions.jsonl, under the task JARVIS is on (data\task-now.json, if it's from the last 30 min)
+    try {
+        $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000
+        $task = ""; $nowFile = Join-Path $Root "data\task-now.json"
+        if (Test-Path $nowFile) { $n = Get-Content $nowFile -Raw -Encoding UTF8 | ConvertFrom-Json; if ($now - $n.t -lt 1800) { $task = $n.id } }
+        if ($what.Length -gt 90) { $what = $what.Substring(0, 89) + "…" }
+        $line = [ordered]@{ t = [math]::Round($now, 1); task = $task; kind = "pc"; what = $what; model = ""; in = 0; out = 0; cached = 0; usd = $null; ok = $true } | ConvertTo-Json -Compress
+        [IO.File]::AppendAllText((Join-Path $Root "data\actions.jsonl"), $line + "`n", (New-Object Text.UTF8Encoding $false))
+    } catch {}
+}
+
 function Modes { if (Test-Path $ModesFile) { @((Get-Content $ModesFile -Raw -Encoding UTF8 | ConvertFrom-Json).modes) } else { @() } }
 
+# what you type, copy or send stays out of the log: only how long it was
+LogAction $(if ($Action -in "type", "copy", "whatsapp-me") { "$Action ($($Arg.Length) characters)" } else { "$Action $Arg $Steps".Trim() })
 switch ($Action.ToLower()) {
     "music" {
         $s = MediaSession
@@ -253,6 +298,8 @@ switch ($Action.ToLower()) {
             if ($hit) { break }
         }
         if (-not $hit) { "Nothing that says '$Arg' on screen$(if ($Steps) { " in '$Steps'" }). Take a screenshot and look."; break }
+        $r = $hit.Current.BoundingRectangle
+        if (-not $r.IsEmpty) { Ring ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2)) }
         $p = $null
         if ($hit.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke() }
         else {  # no button pattern (a web element): a real click in its middle

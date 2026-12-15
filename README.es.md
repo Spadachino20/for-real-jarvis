@@ -212,6 +212,12 @@ Apagalo con *"dejá de acompañarme"*, *"ya no es necesario que me acompañes"* 
 también se apaga solo tras 10 minutos de pantalla quieta. El plan gratis alcanza para sesiones normales;
 Gemini gratis puede usar lo que ve para mejorar sus modelos, así que no lo dejes prendido sobre cosas privadas.
 
+**Manos (opcional, apagado de fábrica).** Con `"copilot_hands": true` el copiloto también puede hacer clic en un botón por su
+nombre, apretar teclas, abrir una app, escribir, poner música y cambiar el volumen, con el mismo `pc.ps1` de siempre.
+Un anillo muestra dónde va a hacer clic. Cerrar ventanas, borrar, Enter en una app de chat, apagar y todo lo que el freno
+preguntaría se rechaza en modo copiloto (pedíselo a JARVIS, así te pregunta). Mové el mouse o apretá **Esc dos veces** y
+las manos paran al instante; Esc dos veces también corta cualquier respuesta de JARVIS.
+
 ## Qué le podés decir
 
 | | |
@@ -242,6 +248,7 @@ Gemini gratis puede usar lo que ve para mejorar sus modelos, así que no lo deje
 
 `http://127.0.0.1:18790` (clic derecho en el orbe → Abrir panel). Secciones: **Inicio** (orbe, resumen, modos), **Control** (cambiar de modelo, música, acciones rápidas, interruptores),
 **Chat** (la misma conversación que el orbe), **Modos**, **Tokens** (30 días, por día, sesión y modelo),
+**Acciones** (cada paso de JARVIS agrupado por tarea, con el modelo que usó, sus tokens y ≈ US$ a precio de API),
 **Automatizaciones** (correr / pausar), **Sesiones**, **PC**, **Holo** (hologramas que girás con el mouse), **Hardware** y **Logs**.
 
 **Hardware** muestra las temperaturas, te deja elegir la velocidad de cada ventilador y cambia tu RGB, con dos programas gratis:
@@ -276,6 +283,10 @@ el [README en inglés](README.md#settings); las más usadas:
 | `hotkey` | `ctrl+shift+j` | p. ej. `ctrl+shift+f9`, `pause` |
 | `interruptible` | `true` | ponelo en `false` si usás parlantes en vez de auriculares |
 | `understand_unsure` | `true` | una frase corta que suena a un atajo de la PC (un modo, una app, ventiladores, luces, temperaturas) pero no coincide con ninguna regla recibe UNA pregunta chica que la reformula ("poneme lo de trabajar" → "modo trabajo"); nunca agrega un número o un nombre que no dijiste. Solo en la casa liviana (`claude-cli`), donde esa pregunta es barata, y nunca para preguntas, archivos, varios pasos o las luces del cuarto. `false` = directo a tu agente, `"always"` = con cualquier agente |
+| `agent.auto_models` | `true` | solo `claude-cli`: cada acción usa el modelo que necesita (`jarvis/actions.py`): Haiku para la charla de todos los días, preguntas rápidas, memoria y el freno; Sonnet cuando decís "analizá / compará / planificá"; Opus con "a fondo / pensalo bien" o "con opus". Nunca por debajo del modelo que elegiste en el panel. `false` = siempre tu modelo |
+| `agent.models` / `agent.route` | — | solo `claude-cli`: `{"fast": …, "mid": …, "hard": …}` cambia los tres modelos; `{"holo": "mid"}` le fija un nivel a un tipo de acción (`chat`, `quick`, `brake`, `memory`, `background`, `holo`, `show`) |
+| `copilot_hands` | `false` | el modo copiloto puede hacer clic, apretar teclas, abrir apps, escribir, música y volumen (ver Modo copiloto) |
+| `click_ring` / `esc_stop` | `true` / `true` | el anillo donde `pc.ps1` va a hacer clic / Esc dos veces frena a JARVIS y a las manos del copiloto |
 | `alerts` / `welcome_back` | `true` | alertas de la PC en voz alta / "bienvenido de vuelta" tras 10 min fuera |
 | `open_mic` | `false` | sin palabra de activación: solo órdenes que él puede hacer ("abrí Forza") y seguimientos de lo que acaba de decir |
 | `whisper_model` | `"small"` | **En una laptop:** `"base"` (~120 MB, ~0,7 s por frase) en vez de `"small"` (~260 MB, ~1,9 s). Whisper y Parakeet andan sin torch (CPU o NVIDIA) |

@@ -298,6 +298,7 @@
     <button data-go="pc"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>PC</span></button>
     <button data-go="hardware"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 1-7 4-7 2 0 2 3 0 5l-4 2M14 12c4 0 7 1 7 4 0 2-3 2-5 0l-2-4M12 14c0 4-1 7-4 7-2 0-2-3 0-5l4-2M10 12c-4 0-7-1-7-4 0-2 3-2 5 0l2 4"/></svg><span data-t="hwtitle">Hardware</span></button>
     <button data-go="tokens"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span data-t="tokens">Tokens</span></button>
+    <button data-go="actions"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/></svg><span data-t="actions">Actions</span></button>
     <button data-go="sessions"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span data-t="sessions">Sessions</span></button>
     <hr>
     <button data-go="graph" __GRAPH__><svg viewBox="0 0 24 24"><circle cx="6" cy="7" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="17" r="2"/><path d="M8 7.5l8-1M7 9l4 6M17 8l-4 7"/></svg><span data-t="graph">Graph</span></button>
@@ -404,6 +405,11 @@
       </div>
     </section>
 
+    <section class="section" id="actions">
+      <h1 data-t="actions">Actions</h1>
+      <p class="lead" data-t="actionslead">Everything JARVIS did, grouped by task, with the model each step used and its tokens.</p>
+      <div class="grid" id="actionsBody"><div class="card s12 empty">…</div></div>
+    </section>
     <section class="section" id="tokens">
       <h1 data-t="tokens">Tokens</h1>
       <p class="lead" data-t="tokenslead">What your agent used in the last 30 days.</p>
@@ -488,7 +494,12 @@
 const KEY = "__KEY__";   // put here by the server: without it the buttons do nothing
 const LANG = "__LANG__";
 const T = {
-  en: {home: "Home", chat: "Chat", modes: "Modes", tokens: "Tokens", automations: "Automations", sessions: "Sessions", logs: "Logs", graph: "Graph",
+  en: {actions: "Actions", actionslead: "Everything JARVIS did, grouped by task, with the model each step used and its tokens.",
+    acttoday: "Today by model", actmodels: "Which model does what", acttasks: "Last tasks", actnone: "Nothing yet. Talk to JARVIS and it shows up here.",
+    actusd: "≈ US$ at API prices (on a subscription it's the equivalent, not a charge)", actsteps: "steps",
+    k_chat: "Normal talk", k_think: "“analyze / compare…”", k_deep: "“in depth / think hard”", k_quick: "Quick questions", k_brake: "Brake (reads hidden commands)",
+    k_memory: "Memory", k_background: "Background work", k_holo: "Holograms",
+    home: "Home", chat: "Chat", modes: "Modes", tokens: "Tokens", automations: "Automations", sessions: "Sessions", logs: "Logs", graph: "Graph",
     onlyhere: "Only from this PC", personalize: "Personalize JARVIS", newmode: "Create a mode", agent: "Agent", reply: "Reply time",
     usual: "usual, last 14", tokenstoday: "Tokens today", oneclick: "one click", music: "Music", nextrem: "Next reminders",
     stability: "Stability", "30d": "30 days", toktoday: "Tokens today", toknew: "new (what weighs on your plan)", tokcache: "re-read from cache (cheap)", toktalk: "Conversation", tokagents: "His agents", toktasks: "Orb tasks", tokcalls: "answers", chatlead: "The same conversation as the orb.", send: "Send",
@@ -532,7 +543,12 @@ const T = {
     byjarvis: "set by JARVIS", fanmin: "never below", fanwarn: "If the brand's fan app (Armoury Crate / Fan Xpert…) is running, it overwrites these after a few seconds.",
     guard: "Safety: every fan went back to automatic at", off: "Off", alldev: "All devices", effect: "Effect", color: "Color", rpm: "RPM",
     cpu: "CPU", max: "max", nosensor: "No temperature sensors.", t_cpu: "Processor", t_gpu: "Graphics", t_disk: "Disk (SSD)", t_board: "Motherboard", seeall: "See every sensor", temphint: "Normal: under 80 °C. JARVIS gives the fans back to the board if the processor gets too hot.", fan: "Fan", autobios: "automatic (the board decides)", fanhint: "Move a bar to set that fan's speed. Auto = the board decides again.", emptyheaders: "Connectors with nothing plugged in", nodevices: "OpenRGB is on but sees no RGB device."},
-  es: {home: "Inicio", chat: "Chat", modes: "Modos", tokens: "Tokens", automations: "Automatizaciones", sessions: "Sesiones", logs: "Registros", graph: "Grafo",
+  es: {actions: "Acciones", actionslead: "Todo lo que hizo JARVIS, agrupado por tarea, con el modelo de cada paso y sus tokens.",
+    acttoday: "Hoy por modelo", actmodels: "Qué modelo hace qué", acttasks: "Últimas tareas", actnone: "Nada todavía. Hablale a JARVIS y aparece acá.",
+    actusd: "≈ US$ a precio de API (con suscripción es el equivalente, no un cobro)", actsteps: "pasos",
+    k_chat: "Charla normal", k_think: "“analizá / compará…”", k_deep: "“a fondo / pensalo bien”", k_quick: "Preguntas rápidas", k_brake: "Freno (lee comandos ocultos)",
+    k_memory: "Memoria", k_background: "Trabajo de fondo", k_holo: "Hologramas",
+    home: "Inicio", chat: "Chat", modes: "Modos", tokens: "Tokens", automations: "Automatizaciones", sessions: "Sesiones", logs: "Registros", graph: "Grafo",
     onlyhere: "Solo desde esta PC", personalize: "Personalizar JARVIS", newmode: "Crear un modo", agent: "Agente", reply: "Respuesta",
     usual: "lo normal, últimas 14", tokenstoday: "Tokens hoy", oneclick: "un clic", music: "Música", nextrem: "Próximos recordatorios",
     stability: "Estabilidad", "30d": "30 días", toktoday: "Tokens de hoy", toknew: "nuevos (lo que pesa en tu plan)", tokcache: "releídos de caché (baratos)", toktalk: "Conversación", tokagents: "Sus agentes", toktasks: "Tareas del orbe", tokcalls: "respuestas", chatlead: "La misma conversación que el orbe.", send: "Mandar",
@@ -617,7 +633,7 @@ function median(xs) { const o = [...xs].sort((a, b) => a - b), m = o.length >> 1
 const unavailable = r => r?.error === "openclaw_only" ? `<div class="empty">${t("openclawonly")}</div>` : r?.error === "agent_down" ? `<div class="empty">${t("agentdown")}</div>` : r?.error ? `<div class="error">${esc(r.error)}</div>` : "";
 
 /* ---------- navigation ---------- */
-const LOAD = {show: loadShow, control: loadControl, hardware: loadHardware, chat: loadChat, tokens: loadTokens, automations: loadAuto, sessions: loadSessions, logs: loadLogs,
+const LOAD = {show: loadShow, control: loadControl, hardware: loadHardware, chat: loadChat, tokens: loadTokens, actions: loadActions, automations: loadAuto, sessions: loadSessions, logs: loadLogs,
   graph: async () => { if (!$("graphFrame").src) $("graphFrame").src = "/graph"; },
   hologram: async () => { if (!$("holoFrame").src) $("holoFrame").src = "/holo"; }};
 function go(id) {
@@ -811,6 +827,26 @@ async function loadTokens() {
     <div class="card s5"><div class="label">${t("permodel")}</div>${k.models.length ? k.models.map(m => meter(esc(m.model), 100 * m.tokens / maxM, fmt(m.tokens), true)).join("") : `<div class="empty">${t("nomodel")}</div>`}</div>`;
 }
 
+/* ---------- actions: each step with its model and tokens (jarvis/actions.py) ---------- */
+const nice = m => (m || "").replace(/^claude-/, "").replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/^\w/, c => c.toUpperCase()) || "—";
+const usd = n => n ? (n < 0.01 ? "<$0.01" : "$" + n.toFixed(2)) : "";
+async function loadActions() {
+  if (current() !== "actions") return;
+  const a = await get("/api/actions");
+  if (a.error) { $("actionsBody").innerHTML = `<div class="card s12">${unavailable(a)}</div>`; return; }
+  const today = Object.entries(a.today).sort((x, y) => y[1].tokens - x[1].tokens), max = Math.max(...today.map(x => x[1].tokens), 1);
+  const time = s => new Date(s * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+  $("actionsBody").innerHTML = `
+    <div class="card s6"><div class="label">${t("acttoday")}</div>${today.length ? today.map(([m, x]) => meter(esc(nice(m)), 100 * x.tokens / max, `${fmt(x.tokens)} · ${x.actions} · ${usd(x.usd) || "$0"}`, true)).join("") : `<div class="empty">${t("actnone")}</div>`}
+      <div class="sub" style="margin-top:8px">${t("actusd")}</div></div>
+    <div class="card s6"><div class="label">${t("actmodels")}</div><table><tbody>${Object.entries(a.models).map(([k, m]) => `<tr><td>${t("k_" + k)}</td><td class="n">${esc(nice(m))}</td></tr>`).join("")}</tbody></table></div>
+    <div class="card s12"><div class="label">${t("acttasks")}</div>${a.tasks.length ? a.tasks.map(k => `
+      <details style="margin:6px 0"><summary><b>${esc(k.what || "—")}</b> <span class="sub">${time(k.t)} · ${k.actions.length} ${t("actsteps")} · ${fmt(k.tokens)} tokens ${usd(k.usd)}</span></summary>
+      <table style="margin-top:6px"><tbody>${k.actions.map(x => `<tr><td class="sub">${time(x.t)}</td><td><span class="tag${x.ok === false ? " red" : ""}">${esc(x.kind)}</span> ${esc(x.what)}${x.note ? ` <span class="sub">${esc(x.note)}</span>` : ""}</td>
+        <td class="sub">${x.model ? esc(nice(x.model)) : ""}</td><td class="n">${x.in || x.out ? fmt(x.in + x.out) : ""}</td><td class="n">${usd(x.usd)}</td></tr>`).join("")}</tbody></table></details>`).join("")
+      : `<div class="empty">${t("actnone")}</div>`}</div>`;
+}
+
 /* ---------- automations (OpenClaw) ---------- */
 async function loadAuto() {
   const a = await get("/api/automations");
@@ -912,6 +948,7 @@ setInterval(quiet(refresh), 2000);
 setInterval(quiet(() => current() === "chat" && loadChat()), 2500);
 setInterval(quiet(() => { const s = current(); if (s === "logs") return loadLogs(); if (s === "sessions") return loadSessions(); }), 6000);
 setInterval(quiet(() => Promise.all([loadAuto(), (current() === "tokens" || current() === "home") && loadTokens()])), 30000);
+setInterval(quiet(loadActions), 5000);  // only fetches while the Actions view is open
 try { const d = sessionStorage.getItem("draft"); if (d) { $("chatText").value = d; sessionStorage.removeItem("draft"); go("chat"); toast(t("send") + " ↵"); } } catch (e) {}
 
 // ---- the hologram on Home: nested shells of broken arcs, like the orb on the desktop (blue at rest, orange speaking)

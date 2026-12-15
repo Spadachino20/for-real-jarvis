@@ -1258,6 +1258,9 @@ def start(orb: Callable[[], dict]) -> str | None:
             if path == "/api/hardware":  # temperatures and fans (LibreHardwareMonitor), lights (OpenRGB)
                 from . import hardware
                 return self._json(_cached("hardware", 2, hardware.state))
+            if path == "/api/actions":  # every action with its model and tokens, grouped by task (jarvis/actions.py)
+                from . import actions
+                return self._json(_cached("actions", 3, lambda: actions.summary(settings.load()["agent"])))
             if path == "/api/automations":  # your reminders here, plus OpenClaw's scheduled tasks when it's the agent
                 return self._json(_cached("automations", 8, automations))
             if path in OPENCLAW_ONLY:

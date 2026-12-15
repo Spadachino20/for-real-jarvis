@@ -213,6 +213,12 @@ Turn it off with *"stop watching"*, *"that's all"* or *"turn off copilot"*;
 it also switches off by itself after 10 minutes of a still screen. The free tier is enough for normal sessions;
 Gemini's free tier may use what it sees to improve its models, so don't leave it on over private stuff.
 
+**Hands (optional, off by default).** With `"copilot_hands": true` the copilot can also click a button by its name,
+press keys, open an app, type, play music and change the volume, through the same `pc.ps1` as everything else.
+A ring shows where he's about to click. Closing windows, deleting, Enter in a chat app, shutting down and anything the
+brake would ask about are refused in copilot mode (say it to JARVIS instead, so he can ask you). Move the mouse or
+press **Esc twice** and the hands stop at once; Esc twice also stops any answer JARVIS is giving.
+
 ## What you can say
 
 | | |
@@ -244,6 +250,7 @@ Gemini's free tier may use what it sees to improve its models, so don't leave it
 
 `http://127.0.0.1:18790` (right-click the orb → Open panel). Sections: **Home** (orb, summary, modes), **Control** (switch model, music, quick actions, switches),
 **Chat** (the same conversation as the orb), **Modes**, **Tokens** (30 days, per day, session and model),
+**Actions** (every step JARVIS took, grouped by task, with the model it used, its tokens and ≈ US$ at API prices),
 **Automations** (run / pause), **Sessions**, **PC**, **Holo** (holograms you turn with the mouse), **Hardware** and **Logs**.
 
 **Hardware** shows temperatures, lets you set each fan's speed and changes your RGB, through two free programs:
@@ -286,7 +293,11 @@ you visit can press them.
 | `away_minutes` / `ram_alert` | `10` / `92` | how long counts as away / RAM % that triggers an alert |
 | `agent.kind: "claude-cli"` | — | no gateway: the orb keeps ONE `claude` open (~300 MB, first word ~1.3 s); set `agent.workspace` to your agent's folder (it needs a `CLAUDE.md` that loads its SOUL/USER/MEMORY) |
 | `agent.connectors` | `[]` | `claude-cli` only: the claude.ai connectors he may use, by URL as `claude mcp list` shows it (`["https://mcp.example.com/*"]`); every other one stays out |
-| `agent.model_hard` | `""` | `claude-cli` only: a bigger model just for questions that need thinking (analyse, compare, plan) |
+| `agent.model_hard` | `""` | `claude-cli` only: the model for questions that need thinking (analyse, compare, plan); empty = Sonnet |
+| `agent.auto_models` | `true` | `claude-cli` only: each action gets the model it needs (`jarvis/actions.py`): Haiku for everyday talk, quick questions, memory and the brake; Sonnet when you say "analyse / compare / plan"; Opus for "in depth / think it through" or "with opus". Never below the model you picked in the panel. `false` = always your model |
+| `agent.models` / `agent.route` | — | `claude-cli` only: `{"fast": …, "mid": …, "hard": …}` to change the three models; `{"holo": "mid"}` to give one kind of action (`chat`, `quick`, `brake`, `memory`, `background`, `holo`, `show`) a fixed level |
+| `copilot_hands` | `false` | copilot mode may click, press keys, open apps, type, music and volume (see Copilot mode) |
+| `click_ring` / `esc_stop` | `true` / `true` | the ring where `pc.ps1` is about to click / Esc twice stops JARVIS and the copilot's hands |
 | `agent.max_context` | `90000` | `claude-cli` only: past these tokens (and every new day) he starts a fresh conversation that knows the last of the old one; the rest stays in `data/talks` |
 | `send_ok` | `[]` | sites the agent may post to when you name them in the order ("post about X on Moltbook"): `["moltbook.com"]` |
 | `push_ok` | `[]` | the brake (`jarvis/guard.py`) asks your yes before shutting down, deleting, force-closing, sending, pushing, installing... (both houses: `claude-cli` and OpenClaw, through `openclaw/jarvis-guard.ts`); folders named here may be pushed without asking |
