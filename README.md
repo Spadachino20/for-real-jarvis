@@ -104,8 +104,8 @@ cd for-real-jarvis
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-The installer finds your agent, sets up Python and the voice, copies 5 skills into your agent
-(`jarvis-pc`, `jarvis-modes`, `jarvis-personalize`, `jarvis-reminders`, `jarvis-holo`) and puts a **JARVIS** shortcut with the
+The installer finds your agent, sets up Python and the voice, copies 6 skills into your agent
+(`jarvis-pc`, `jarvis-modes`, `jarvis-personalize`, `jarvis-reminders`, `jarvis-holo`, `jarvis-skydive`) and puts a **JARVIS** shortcut with the
 orb on your desktop. It asks before changing anything in your agent's config, and you can run it again any time.
 No torch: the libraries are ~160 MB, plus the voice (~120 MB) and Whisper the first time he listens.
 

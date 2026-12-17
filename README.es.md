@@ -103,8 +103,8 @@ cd for-real-jarvis
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-El instalador encuentra tu agente, prepara Python y la voz, copia 5 skills a tu agente
-(`jarvis-pc`, `jarvis-modes`, `jarvis-personalize`, `jarvis-reminders`, `jarvis-holo`) y pone un acceso directo **JARVIS** con el
+El instalador encuentra tu agente, prepara Python y la voz, copia 6 skills a tu agente
+(`jarvis-pc`, `jarvis-modes`, `jarvis-personalize`, `jarvis-reminders`, `jarvis-holo`, `jarvis-skydive`) y pone un acceso directo **JARVIS** con el
 orbe en tu escritorio. Pregunta antes de cambiar algo en la configuración de tu agente, y lo podés volver a correr cuando quieras.
 Sin torch: las librerías pesan ~160 MB, más la voz (~120 MB) y Whisper la primera vez que escucha.
 
