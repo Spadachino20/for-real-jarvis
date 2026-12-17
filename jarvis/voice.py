@@ -34,6 +34,7 @@ VOICES = {
 SAMPLE = {"en": "Good afternoon, sir. All systems are online.", "es": "Buenas tardes, señor. Todos los sistemas en línea."}
 SPEED = 1.1
 FOLLOW_UP_SEC = 8   # after "Jarvis" alone or after an answer, keep listening without the name
+QUESTION_WAIT_SEC = 15  # after he asks you something ("¿Sigo?"): more time to answer, without the name
 
 # Per language: what Whisper hears, how you call him, and the short phrases that cut him off.
 # Stop phrases must be the WHOLE utterance, so "stop the music" is still a normal request.
@@ -227,21 +228,37 @@ def _play(audio, sr: int, started: Callable[[], None] | None = None) -> None:
 
 class ClapDetector:
     """Two claps (or finger snaps) in a row -> on_double(). Fed with the mic chunks the ears already read.
-    A clap is a short, loud peak far above the room's background noise; voice and music are steadier and fail that."""
+    A clap is a short, loud peak far above the room's background noise; voice and music are steadier and fail that.
+    Right after the mic opens (JARVIS starts, the ears are re-armed, the mic comes back on) it only listens to the room:
+    the pops of a mic opening once counted as clap-clap and ran Juego on every start."""
+
+    WARMUP_SEC = 4.0              # no claps this long after the mic opens
 
     def __init__(self, on_double: Callable[[], None]) -> None:
         self.on_double = on_double
         self.background = 0.01        # slow average of the room's loudness (RMS)
         self.last_clap = 0.0          # when the previous clap was
         self.blocked_until = 0.0      # quiet time after a double clap (or a clap that was too loud for too long)
+        self.ready_at: float | None = None  # the first chunk starts the warm-up
+
+    def rearm(self, now: float | None = None) -> None:
+        """The mic just opened again: learn the room for a few seconds before trusting any clap."""
+        now = time.time() if now is None else now
+        self.ready_at, self.last_clap = now + self.WARMUP_SEC, 0.0
 
     def feed(self, audio: np.ndarray, now: float | None = None) -> bool:
+        now = time.time() if now is None else now
+        if self.ready_at is None:
+            self.rearm(now)
         s = settings.load()
         if not s.get("clap_mode", "auto"):
             return False
-        now = time.time() if now is None else now
         peak = float(np.abs(audio).max()) if audio.size else 0.0
         rms = float(np.sqrt(np.mean(audio ** 2))) if audio.size else 0.0
+        if now < self.ready_at:  # warming up: learn the room fast, count nothing
+            self.background = 0.8 * self.background + 0.2 * min(rms, 0.2)
+            self.last_clap = 0.0
+            return False
         loud = peak > s.get("clap_threshold", 0.35) and peak > 8 * self.background and rms < 0.6 * peak
         self.background = 0.97 * self.background + 0.03 * min(rms, 0.2)  # slow: one clap barely moves it
         if not loud or now < self.blocked_until:
@@ -255,6 +272,12 @@ class ClapDetector:
             threading.Thread(target=self.on_double, daemon=True).start()
             return True
         return False
+
+
+def asks(said: list[str]) -> bool:
+    """His last two sentences have a question: "¿Cierro Chrome? Después abro Claude." waits for your answer too
+    (only the last sentence used to count, so he went back to waiting for "Jarvis" and missed your "sí")."""
+    return "?" in " ".join(s for s in said[-2:] if s)
 
 
 def _paused(audio: np.ndarray, sec: float = 0.16) -> bool:
@@ -577,6 +600,9 @@ class Ears:
 
     def _audio(self, chunk) -> None:
         self._last_audio = time.time()
+        if self.claps and self._last_audio - getattr(self, "_last_chunk", 0.0) > 1.0:  # the mic (re)opened: its pops aren't claps
+            self.claps.rearm(self._last_audio)
+        self._last_chunk = self._last_audio
         if self.mic_on:
             from . import copilot
             copilot.audio(chunk)  # watching your screen: your voice goes straight to Gemini (does nothing when off)
@@ -680,6 +706,8 @@ class Ears:
                 self._set_mic(False)
             threading.Thread(target=self._listen, daemon=True).start()  # the old text() may never return: don't wait on it
             threading.Thread(target=old.shutdown, daemon=True).start()
+            if self.claps:
+                self.claps.rearm()
             print(time.strftime("%H:%M:%S"), "ears re-armed")
 
         def watch() -> None:
@@ -791,6 +819,8 @@ class Ears:
             self._wake()
 
     def mute(self, off: bool) -> None:
+        if off is False and self.claps:
+            self.claps.rearm()
         self.mic_on = not off
         self._last_audio = time.time()
         self._set_mic(not off)
@@ -839,8 +869,8 @@ class Ears:
                 self._self_muted = False
                 self.mute(False)
             # he asked something ("¿Sigo?"): answer without the name. Otherwise back to waiting for "Jarvis"
-            asked = last.strip().rstrip(" .!").endswith("?") or settings.load().get("follow_up", False)
-            self._awake_until, self._asked = time.time() + FOLLOW_UP_SEC if asked else 0.0, asked
+            asked = asks(self.said) or settings.load().get("follow_up", False)
+            self._awake_until, self._asked = time.time() + (QUESTION_WAIT_SEC if asks(self.said) else FOLLOW_UP_SEC) if asked else 0.0, asked
             self._talk_until = time.time() + addressed.TALK_SEC
             self.state("listening" if asked else "idle")
 
@@ -1032,4 +1062,20 @@ if __name__ == "__main__":  # self-test (no audio needed)
     assert lost_name("¿Con qué modelo estás?", "Jarvis", False) == "¿Con qué modelo estás?"
     assert lost_name("¿Con qué modelo estás?", "Jarvis", False, trust=False) is None
     assert lost_name("con qué modelo estás", "con qué", True) is None
+    assert asks(["¿Cierro Chrome, señor?", "Después abro Claude."]) and asks(["Listo. ¿Algo más?"]) and not asks(["¿Qué hora es?", "Son las 3.", "Listo."])
+    real_load, settings.load = settings.load, lambda: {"clap_mode": "juego", "clap_threshold": 0.35}  # claps on for this test
+    hits = []
+    claps = ClapDetector(lambda: hits.append(1))
+    quiet, pop = np.full(512, 0.002, np.float32), np.zeros(512, np.float32)
+    pop[100] = 0.9
+    for t, a in ((100.0, quiet), (100.3, pop), (100.6, pop)):  # the mic opens with two pops: not a clap-clap
+        claps.feed(a, t)
+    assert not hits
+    for t, a in ((105.0, quiet), (105.5, pop), (105.9, pop)):  # past the warm-up, a real clap-clap still counts
+        claps.feed(a, t)
+    claps.rearm(110.0)  # ears re-armed: warming up again
+    assert not claps.feed(pop, 111.0) and not claps.feed(pop, 111.4)
+    time.sleep(0.05)
+    assert len(hits) == 1, hits
+    settings.load = real_load
     print("voice ok; microphones:", ascii([n for _, n in microphones()]))

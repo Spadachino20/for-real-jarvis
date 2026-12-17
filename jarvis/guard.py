@@ -110,9 +110,22 @@ def only_to(cmd: str, sites: list[str]) -> bool:
         any(h.lower() == s or h.lower().endswith("." + s) for s in sites) for h in hosts)
 
 
+_CLOSE_IT = re.compile(r"\b(?:cerr[aá](?:me|r)?|cierra(?:me)?|close|quit)\s+(?:(?:el|la|los|las|the|a|al)\s+)?(?!todo|todas?|all\b|everything)[a-z]", re.I)
+
+
+def ordered(said: str) -> list[str]:
+    """Kinds he orders himself in this sentence: "cerrá Chrome" is already his yes to close it (asking again only slowed him
+    down). Not "cerrá todo", not overheard, not a "no cierres"."""
+    text = plain(said)
+    if "[OPEN MIC - overheard" in said or re.search(r"\b(?:no|don'?t|never|nunca)\b", text, re.I):
+        return []
+    return ["close"] if _CLOSE_IT.search(text) else []
+
+
 def turn(said: str, last: str) -> list[str]:
     """brain.py: he just said this (called before the agent gets it)."""
     ok = approved(said, last, _read(PENDING))
+    ok += [k for k in ordered(said) if k not in ok]
     PENDING.unlink(missing_ok=True)
     sites = named(said, _read(DATA / "settings.json").get("send_ok", []))
     OK.write_text(json.dumps({"kinds": ok, "sites": sites, "time": time.time()}), encoding="utf-8")
@@ -291,6 +304,10 @@ if __name__ == "__main__":
         assert not approved("no, dejalo", "", now) and not approved("[VOZ] sí pero no todavía", "", now) and not approved("qué hora es", "", now)
         assert not approved("[OPEN MIC - overheard x] sí", "", now) and not approved("sí", "", {"kinds": ["power"], "time": 0})
         assert approved("[CHAT - typed] cierralo", "¿Cierro todas las apps, señor?", {}) == ["close"] and not approved("sí", "¿Algo más?", {})
+        for t in ("[VOZ] cerrá chrome y abrí claude", "cierra el discord", "Jarvis, cerrame Spotify", "close chrome and open claude"):
+            assert ordered(t) == ["close"], t
+        for t in ("cerrá todo", "no cierres chrome", "no cerrá chrome", "[OPEN MIC - overheard x] cerrá chrome", "abrí chrome", "close all", "cerrá todas las apps"):
+            assert not ordered(t), t
         assert check({"tool_name": "Edit", "tool_input": {"file_path": "jarvis/guard.py"}}, False) and not check({"tool_name": "Read", "tool_input": {}}, False)
         assert named("[VOZ] publicá sobre tu memoria en Moltbook", ["moltbook.com"]) and not named("publicá algo", ["moltbook.com"])
         assert not named("[OPEN MIC - overheard x] publicá en Moltbook", ["moltbook.com"])
