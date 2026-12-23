@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tonight's sky planetarium</title>
+<meta name="claude:search" content="An interactive planetarium with a guided tour of the night sky. Drag to look around, zoom, tap stars and planets, pick a city, date and time, or let the tour walk you from dusk to dawn. A dark star chart with a red night-vision mode.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="sky" tabindex="0" aria-label="Sky view. Drag or use arrow keys to look around, plus and minus to zoom."></canvas>
+
+<header>
+  <h1>Tonight's sky</h1>
+  <p id="when" aria-live="polite"></p>
+</header>
+
+<form id="controls" class="panel">
+  <label>Place <select id="place"></select></label>
+  <span id="custom" hidden>
+    <label>Lat <input id="lat" type="number" step="0.01" min="-89" max="89" value="0"></label>
+    <label>Lon <input id="lon" type="number" step="0.01" min="-180" max="180" value="0"></label>
+  </span>
+  <label>Evening of <input id="date" type="date"></label>
+  <label class="grow">Time <input id="time" type="range" min="0" max="1000" value="0"></label>
+  <div class="row">
+    <button type="button" id="play" aria-pressed="false">Play night</button>
+    <button type="button" id="now">Now</button>
+    <button type="button" id="lines" aria-pressed="true">Constellations</button>
+    <button type="button" id="red" aria-pressed="false">Red light</button>
+  </div>
+</form>
+
+<aside id="tour" class="panel" aria-live="polite">
+  <p id="step"></p>
+  <h2 id="title"></h2>
+  <p id="where"></p>
+  <p id="text"></p>
+  <div class="row">
+    <button type="button" id="prev">Back</button>
+    <button type="button" id="next" class="primary">Start tour</button>
+    <button type="button" id="voice" aria-pressed="false">Read aloud</button>
+    <button type="button" id="close">Hide</button>
+  </div>
+</aside>
+<button type="button" id="reopen" class="primary" hidden>Show tour</button>
+
+<script src="astronomy.browser.min.js"></script>
+<script src="sky-data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
