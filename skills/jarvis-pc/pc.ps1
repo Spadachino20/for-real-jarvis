@@ -173,7 +173,7 @@ function Ring([int]$x, [int]$y) {
     if ((Setting "click_ring") -eq $false) { return }
     try {
         if (-not ("FrjPc.Ring" -as [type])) {
-            Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+            Add-Type -WarningAction SilentlyContinue -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
 using System.Drawing; using System.Windows.Forms;
 namespace FrjPc {
     public class Ring : Form {
@@ -293,10 +293,6 @@ switch ($Action.ToLower()) {
         Add-Type -AssemblyName UIAutomationClient
         $A = [Windows.Automation.AutomationElement]
         $wins = $A::RootElement.FindAll("Children", [Windows.Automation.Condition]::TrueCondition) | ? { $_.Current.Name -and (-not $Steps -or $_.Current.Name -like "*$Steps*") }
-        # the app in front first: what you're looking at is where the button usually is, and the other windows' trees
-        # (a browser's is thousands of elements) are only searched when it isn't there
-        $front = try { $A::FocusedElement.Current.ProcessId } catch { 0 }
-        $wins = @($wins | ? { $_.Current.ProcessId -eq $front }) + @($wins | ? { $_.Current.ProcessId -ne $front })
         $hit = $null
         foreach ($w in $wins) {
             $hit = $w.FindAll("Descendants", [Windows.Automation.Condition]::TrueCondition) | ? { $_.Current.Name -like "*$Arg*" -and -not $_.Current.IsOffscreen } |
@@ -313,7 +309,7 @@ switch ($Action.ToLower()) {
         else {  # no button pattern (a web element): a real click in its middle
             $r = $hit.Current.BoundingRectangle
             Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);' -Name M -Namespace FrjPc
-            [FrjPc.M]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); [FrjPc.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [FrjPc.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+            $null = [FrjPc.M]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); [FrjPc.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [FrjPc.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
         }
         if ($ring) { Start-Sleep -Milliseconds 300; $ring.Close(); $ring.Dispose() }  # still up a moment after the click
         "Clicked '$($hit.Current.Name)' ($($hit.Current.ControlType.ProgrammaticName -replace 'ControlType\.')) in '$($w.Current.Name)'."

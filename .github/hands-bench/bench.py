@@ -31,6 +31,8 @@ def _ps(script: Path, cmd) -> tuple[float, str]:
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *cmd],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     out = r.stdout.strip()
+    if script == PC and PC_MAIN != PC:  # this branch's answer is only the one line the agent should read
+        assert "WARNING" not in out and not out.splitlines()[0:1] == ["True"], f"junk in pc.ps1's answer: {out!r}"
     if (script, cmd[0]) not in seen:  # the whole answer once: it's what the agent reads
         seen.add((script, cmd[0]))
         print(f"  [{script.name} {cmd[0]} answered] {out!r}" + (f" stderr: {r.stderr.strip()[:300]!r}" if r.stderr.strip() else ""))
