@@ -29,6 +29,10 @@ jobs:
         run: python -m jarvis.intent
       - name: Which model each action uses, and the action log (actions.py)
         run: python -m jarvis.actions
+      - name: The copilot's fast hands (hands_win.py) with UI Automation, the clipboard and the ring
+        run: |
+          python -m pip install comtypes==1.5.1
+          python -m jarvis.hands_win
       - name: The PC skill parses, and the click ring compiles (pc.ps1)
         shell: powershell
         run: |

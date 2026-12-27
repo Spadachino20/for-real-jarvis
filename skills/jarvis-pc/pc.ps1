@@ -19,7 +19,7 @@
 #   holo-file <scene.js> [title]                (a 3D scene you wrote yourself, shown the same way)
 #   holo-snap                                   (pictures of the hologram: side, front, rear, top, 3/4 and photo-like angles, to compare with photos)
 # Every action leaves one line in data\actions.jsonl (the panel's Actions view), with the task JARVIS is working on.
-# click shows a ring where it's about to press for ~0.4 s (settings "click_ring": false turns it off).
+# click shows a ring where it presses (during the click, not before it) (settings "click_ring": false turns it off).
 param([Parameter(Mandatory = $true)][string]$Action, [string]$Arg = "", [string]$Steps = "")
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8   # song titles and file names with accents arrive intact
@@ -168,11 +168,12 @@ function Setting([string]$name) {
 }
 
 function Ring([int]$x, [int]$y) {
-    # a ring where JARVIS is about to click, so you see it coming; it never takes the focus or the click
+    # a ring where JARVIS clicks, so you see where; it never takes the focus or the click. It's shown and handed back
+    # open: the click goes at once and the caller closes it a moment later (it used to wait 0.4 s BEFORE clicking)
     if ((Setting "click_ring") -eq $false) { return }
     try {
         if (-not ("FrjPc.Ring" -as [type])) {
-            Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+            Add-Type -WarningAction SilentlyContinue -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
 using System.Drawing; using System.Windows.Forms;
 namespace FrjPc {
     public class Ring : Form {
@@ -188,7 +189,7 @@ namespace FrjPc {
 '@
         }
         $f = New-Object FrjPc.Ring $x, $y
-        $f.Show(); $f.Refresh(); Start-Sleep -Milliseconds 400; $f.Close(); $f.Dispose()
+        $f.Show(); $f.Refresh(); $f
     } catch {}
 }
 
@@ -301,14 +302,16 @@ switch ($Action.ToLower()) {
         }
         if (-not $hit) { "Nothing that says '$Arg' on screen$(if ($Steps) { " in '$Steps'" }). Take a screenshot and look."; break }
         $r = $hit.Current.BoundingRectangle
-        if (-not $r.IsEmpty) { Ring ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2)) }
+        $ring = $null
+        if (-not $r.IsEmpty) { $ring = Ring ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2)) }
         $p = $null
         if ($hit.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke() }
         else {  # no button pattern (a web element): a real click in its middle
             $r = $hit.Current.BoundingRectangle
             Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);' -Name M -Namespace FrjPc
-            [FrjPc.M]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); [FrjPc.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [FrjPc.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+            $null = [FrjPc.M]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); [FrjPc.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [FrjPc.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
         }
+        if ($ring) { Start-Sleep -Milliseconds 300; $ring.Close(); $ring.Dispose() }  # still up a moment after the click
         "Clicked '$($hit.Current.Name)' ($($hit.Current.ControlType.ProgrammaticName -replace 'ControlType\.')) in '$($w.Current.Name)'."
     }
     "keys" { (New-Object -ComObject WScript.Shell).SendKeys($Arg); "Sent keys: $Arg" }

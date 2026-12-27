@@ -13,6 +13,7 @@ websockets==16.0          # OpenClaw gateway (panel)
 psutil==7.2.2             # panel: CPU, RAM, disks
 openrgb-python==0.3.8     # panel: your RGB through OpenRGB (only if you use it)
 pillow==13.0.0            # "look at my screen"
+comtypes==1.5.1           # the copilot's fast hands: UI Automation in-process (jarvis/hands_win.py); without it they use pc.ps1
 # what RealtimeSTT needs, minus torch and torchaudio (jarvis/lean.py stands in for them)
 webrtcvad-wheels==2.0.14
 halo==0.0.31
