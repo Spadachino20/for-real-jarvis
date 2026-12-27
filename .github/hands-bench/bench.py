@@ -77,6 +77,7 @@ def title_has(word: str) -> bool:
 
 def measure(label: str, fn, *cmd: str, check=None) -> list[float]:
     times = []
+    time.sleep(0.6)  # the last series' click ring (0.4 s) is gone: each series starts on a quiet screen
     for i in range(RUNS):
         before = len(clicks())
         ms, out = fn(*cmd)
