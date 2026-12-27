@@ -61,6 +61,15 @@ def side(name: str) -> str:
 
 def note(text: str) -> None:
     _notes.append(f"{time.strftime('%H:%M')} {text}")
+    del _notes[:-12]  # many shortcuts in a row: the latest are what matter
+
+
+def local_turn(said: str, reply: str) -> None:
+    """The orb answered by itself (time, modes, apps...): the agent never saw that exchange, so a follow-up like "?"
+    would be read against an older one. It goes with the next message, a few words."""
+    said = re.sub(r"^(?:\[[^\]]*\]\s*)+", "", said).strip()
+    note(f"he said «{said[:200]}» and the orb answered it by itself, without you: «{reply[:200]}»"
+         " (if he follows up on that, he means this exchange)")
 
 
 def _with_notes(text: str) -> str:
