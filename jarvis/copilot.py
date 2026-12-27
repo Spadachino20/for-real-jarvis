@@ -272,6 +272,7 @@ class Copilot:
         self.sound: queue.Queue = queue.Queue()  # (Gemini's voice) PCM pieces as they arrive
         self.playing_until = 0.0
         self.ready = threading.Event()
+        self.look_now = threading.Event()  # his hands just acted: grab the screen now, not at the next second
         self.greeted = False
         self.hands = bool(settings.load().get("copilot_hands"))
         self.acting_until = self.hold_until = 0.0
@@ -459,6 +460,8 @@ class Copilot:
             return STOPPED
         self.cursor_at, self.acting_until = cursor(), time.time() + 6  # the mouse watch: from where the hands left it
         actions.log("hands", what, task=self.task, note=said, ms=(time.time() - t0) * 1000)
+        for wait in (0.15, 0.5):  # Gemini sees what the action did at once (the screen takes a moment to change)
+            threading.Timer(wait, self.look_now.set).start()
         return said
 
     def _pc(self, cmd: list[str], t0: float) -> str:
@@ -528,7 +531,8 @@ class Copilot:
                 self.speak(text)
 
     def _screen(self) -> None:
-        """One frame a second, only when the screen changed; turns itself off when you stop talking to it."""
+        """One frame a second, only when the screen changed, and right after his hands act; turns itself off when you
+        stop talking to it."""
         from PIL import ImageGrab
         last = None
         idle = settings.load().get("copilot_idle_min", 10) * 60
@@ -548,7 +552,8 @@ class Copilot:
                         self._send({"realtimeInput": {"video": {"data": base64.b64encode(buf.getvalue()).decode(), "mimeType": "image/jpeg"}}})
                 except Exception as e:  # noqa: BLE001 — a locked screen can't be grabbed: try again next second
                     print(time.strftime("%H:%M:%S"), "copilot: screen grab failed:", str(e)[:120])
-            time.sleep(max(0.0, 1.0 - (time.time() - t0)))
+            self.look_now.wait(max(0.0, 1.0 - (time.time() - t0)))
+            self.look_now.clear()
 
 
 if __name__ == "__main__":
