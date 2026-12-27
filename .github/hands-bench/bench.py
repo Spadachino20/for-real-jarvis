@@ -140,9 +140,9 @@ def main() -> None:
     # a browser page with a lot of elements, like a real site: the old click searched every window's whole tree
     page = Path(tempfile.gettempdir()) / "hands-bench.html"
     links = "".join(f'<a href="#{i}">Producto {i}</a> ' for i in range(1500))
-    page.write_text(f"<html><head><title>Bench page</title></head><body>{links}"
-                    '<button onclick="document.title=\'Bench done \'+Date.now()">Confirmar pedido</button></body></html>',
-                    encoding="utf-8")
+    page.write_text("<html><head><title>Bench page</title></head><body>"  # the button where it's seen, the links after it
+                    '<button onclick="document.title=\'Bench done \'+Date.now()">Confirmar pedido</button><br>'
+                    f"{links}</body></html>", encoding="utf-8")
     edge = next((p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
                              r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if Path(p).exists()), None)
     if edge:
