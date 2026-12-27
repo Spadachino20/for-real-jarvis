@@ -17,10 +17,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install comtypes==1.5.1
-      - name: main's pc.ps1 next to this one, for "before"
+      - name: main's pc.ps1 next to this one, for "before" (byte for byte)
+        shell: bash
         run: |
           git fetch --depth 1 origin main
-          git show origin/main:skills/jarvis-pc/pc.ps1 | Set-Content -Encoding utf8BOM skills/jarvis-pc/pc-main.ps1
+          git show origin/main:skills/jarvis-pc/pc.ps1 > skills/jarvis-pc/pc-main.ps1
+          cmp -s skills/jarvis-pc/pc-main.ps1 skills/jarvis-pc/pc.ps1 && echo "same as this branch?" || echo "main's copy ready"
       - name: Old hands (pc.ps1) against new hands (hands_win.py) on a test window and a browser page
         run: python .github/hands-bench/bench.py
         env:

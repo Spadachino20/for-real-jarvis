@@ -28,11 +28,12 @@ seen: set = set()
 
 def _ps(script: Path, cmd) -> tuple[float, str]:
     t0 = time.perf_counter()
-    out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *cmd],
-                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120).stdout.strip()
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *cmd],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+    out = r.stdout.strip()
     if (script, cmd[0]) not in seen:  # the whole answer once: it's what the agent reads
         seen.add((script, cmd[0]))
-        print(f"  [{script.name} {cmd[0]} answered] {out!r}")
+        print(f"  [{script.name} {cmd[0]} answered] {out!r}" + (f" stderr: {r.stderr.strip()[:300]!r}" if r.stderr.strip() else ""))
     return (time.perf_counter() - t0) * 1000, out
 
 
