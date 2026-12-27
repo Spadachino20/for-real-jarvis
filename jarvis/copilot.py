@@ -434,8 +434,7 @@ class Copilot:
         self._send({"toolResponse": {"functionResponses": out}})
 
     def act(self, name: str, args: dict) -> str:
-        """One action of his hands, through pc.ps1, with the brake's rules. The answer goes back to Gemini."""
-        import subprocess
+        """One action of his hands, with the brake's rules: in-process when it can (hands_win), else pc.ps1. The answer goes back to Gemini."""
         from . import actions
         what = f"{name} " + " ".join(str(v)[:60] for v in args.values())
         if time.time() < self.hold_until:
@@ -447,6 +446,21 @@ class Copilot:
         t0 = time.time()
         # Esc twice works from the first moment; the mouse watch waits until it's done (its own click moves the cursor)
         self.acting_until, self.cursor_at = t0 + 30, None
+        from . import hands_win
+        if hands_win.available(cmd[0]):  # click, keys, type, volume: in JARVIS's own process, no PowerShell (jarvis/hands_win.py)
+            said = (hands_win.run(cmd, stopped=lambda: time.time() < self.hold_until) or "stopped")[:400]
+        else:
+            said = self._pc(cmd, t0)
+        if time.time() < self.hold_until:  # he took over while it ran
+            actions.log("hands", what, task=self.task, ok=False, note="stopped by him", ms=(time.time() - t0) * 1000)
+            return STOPPED
+        self.cursor_at, self.acting_until = cursor(), time.time() + 6  # the mouse watch: from where the hands left it
+        actions.log("hands", what, task=self.task, note=said, ms=(time.time() - t0) * 1000)
+        return said
+
+    def _pc(self, cmd: list[str], t0: float) -> str:
+        """The action through pc.ps1 (open, music, or click and keys without comtypes)."""
+        import subprocess
         try:
             p = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                                   str(settings.ROOT / "skills" / "jarvis-pc" / "pc.ps1"), *cmd],
@@ -462,11 +476,6 @@ class Copilot:
             said = ((p.communicate(timeout=5)[0] or "").strip() or "done")[:400]
         except Exception as e:  # noqa: BLE001
             said = f"Failed: {type(e).__name__}"
-        if time.time() < self.hold_until:  # he took over while it ran
-            actions.log("hands", what, task=self.task, ok=False, note="stopped by him", ms=(time.time() - t0) * 1000)
-            return STOPPED
-        self.cursor_at, self.acting_until = cursor(), time.time() + 6  # the mouse watch: from where the hands left it
-        actions.log("hands", what, task=self.task, note=said, ms=(time.time() - t0) * 1000)
         return said
 
     def _player(self) -> None:
