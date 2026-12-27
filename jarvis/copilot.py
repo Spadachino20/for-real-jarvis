@@ -283,6 +283,9 @@ class Copilot:
 
     def start(self) -> None:
         self.running = True
+        if self.hands:  # UI Automation and the ring load now, not on the first click
+            from . import hands_win
+            hands_win.warm()
         for job in (self._connection, self._screen, self._player if self.own_voice else self._voice):
             threading.Thread(target=job, daemon=True).start()
 

@@ -72,6 +72,13 @@ def available(action: str) -> bool:
     return action not in NEEDS_COM or importlib.util.find_spec("comtypes") is not None
 
 
+def warm() -> None:
+    """Load UI Automation and the ring now (the copilot calls this when it starts with hands), so the first click
+    doesn't pay for it."""
+    if sys.platform == "win32" and settings.load().get("copilot_fast_hands", True) is not False:
+        _worker().jobs.put(_Job(["warm"]))
+
+
 def run(cmd: list[str], stopped: Callable[[], bool] = lambda: False, timeout: float = 25.0) -> str:
     """One pc.ps1-style command (["click", text, window?], ["keys", k], ["type", t], ["volume", dir, steps]) on the
     hands' own thread. Returns pc.ps1's kind of one-line answer, or "" when `stopped()` turned true first (he took
@@ -233,13 +240,23 @@ class _Worker(threading.Thread):
         super().__init__(daemon=True, name="hands")
         self.jobs: queue.Queue = queue.Queue()
         self.uia = self.m = self.shell = None
+        self.restore: tuple[float, str] | None = None  # (when, text): the clipboard to put back after a paste
 
     def run(self) -> None:
         import ctypes
         ctypes.windll.ole32.CoInitializeEx(None, 2)  # COINIT_APARTMENTTHREADED, this thread only
         _dpi_aware_thread()
         while True:
-            job = self.jobs.get()
+            try:
+                job = self.jobs.get(timeout=0.05 if self.restore else None)
+            except queue.Empty:
+                if self.restore and time.time() >= self.restore[0]:
+                    try:
+                        _Clipboard().set(self.restore[1])
+                    except OSError:
+                        pass
+                    self.restore = None
+                continue
             try:
                 job.result = self.do(job)
             except Exception as e:  # noqa: BLE001
@@ -250,6 +267,11 @@ class _Worker(threading.Thread):
         if job.cancel.is_set():
             return ""
         action, args = job.cmd[0], job.cmd[1:]
+        if action == "warm":
+            if importlib.util.find_spec("comtypes") is not None:
+                self._uia()
+            _start_ring()
+            return "warm"
         if action == "volume":
             n = int(args[1]) if len(args) > 1 else 5
             vk = {"up": 0xAF, "down": 0xAE, "mute": 0xAD}[args[0]]
@@ -268,9 +290,14 @@ class _Worker(threading.Thread):
         return f"Unknown action: {action}."
 
     def type(self, text: str, job: _Job) -> str:
-        """Pastes through the clipboard (keeps accents and line breaks), then puts back what was there."""
+        """Pastes through the clipboard (keeps accents and line breaks), then puts back what was there. The app reads
+        the clipboard a moment after the keys, so what was there goes back 0.4 s later, from this thread, while the
+        answer is already on its way (it used to wait those 0.4 s first)."""
         clip = _Clipboard()
-        before = clip.get()
+        if self.restore:  # a paste a moment ago hasn't put the clipboard back yet: what to put back is still that
+            before, self.restore = self.restore[1], None
+        else:
+            before = clip.get()
         clip.set(text)
         if job.cancel.is_set():
             if before is not None:
@@ -279,9 +306,8 @@ class _Worker(threading.Thread):
         _key(0x11)  # Ctrl
         _tap(0x56)  # V
         _key(0x11, up=True)
-        time.sleep(0.4)  # the app reads the clipboard after the keys: too soon and it pastes the old text
         if before is not None:
-            clip.set(before)
+            self.restore = (time.time() + 0.4, before)
         return f"Typed into: {_front()[1]}"
 
     def _uia(self):
@@ -368,13 +394,17 @@ class _Worker(threading.Thread):
         return "clicked"
 
 
-def _show_ring(x: int, y: int) -> None:
+def _start_ring() -> "_Ring":
     global _ring
     with _lock:
         if _ring is None or not _ring.is_alive():
             _ring = _Ring()
             _ring.start()
-    _ring.spots.put((x, y))
+        return _ring
+
+
+def _show_ring(x: int, y: int) -> None:
+    _start_ring().spots.put((x, y))
 
 
 class _Ring(threading.Thread):
