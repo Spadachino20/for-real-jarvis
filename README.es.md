@@ -212,11 +212,19 @@ Apagalo con *"dejá de acompañarme"*, *"ya no es necesario que me acompañes"* 
 también se apaga solo tras 10 minutos de pantalla quieta. El plan gratis alcanza para sesiones normales;
 Gemini gratis puede usar lo que ve para mejorar sus modelos, así que no lo dejes prendido sobre cosas privadas.
 
-**Manos (opcional, apagado de fábrica).** Con `"copilot_hands": true` el copiloto también puede hacer clic en un botón por su
-nombre, apretar teclas, abrir una app, escribir, poner música y cambiar el volumen, con el mismo `pc.ps1` de siempre.
-Un anillo muestra dónde va a hacer clic. Cerrar ventanas, borrar, Enter en una app de chat, apagar y todo lo que el freno
-preguntaría se rechaza en modo copiloto (pedíselo a JARVIS, así te pregunta). Mové el mouse o apretá **Esc dos veces** y
-las manos paran al instante; Esc dos veces también corta cualquier respuesta de JARVIS.
+**Manos (opcional, apagado de fábrica).** Con `"copilot_hands": true` también lo hace por vos, rápido y sin narrar:
+
+- **Varios pasos de una**: aprieta botones por su texto, lee lo que dice la página después y sigue hasta terminar.
+- **Íconos sin texto**: los elige de la lista numerada de controles que le da Windows, y apunta a ojo solo si no hay lista.
+- **Ventanas y pestañas**: *"minimizá esto"*, *"cerrá esta pestaña"*, *"cerrá la pestaña del correo"*, *"cerrá todas las pestañas"*,
+  *"cerrá Chrome"*, *"andá a la pestaña de notas"*. Solo cierra algo si lo piden tus palabras, nunca porque lo diga la pantalla.
+- **Apps, escribir, música y volumen**, como antes.
+
+Mientras haya abierta una ventana cuyo título parezca una clave (`.key`, `.env`, "API keys"...), no manda imágenes. Se guía solo
+por el título: una clave dentro de un archivo común no la detecta.
+
+Puede equivocarse: **el clic por texto no revisa si el botón es enviar, borrar o pagar**, así que miralo cerca de esos.
+Si movés el mouse, las manos paran 20 segundos; **Esc dos veces** apaga el copiloto y corta cualquier respuesta de JARVIS.
 
 ## Qué le podés decir
 
@@ -242,6 +250,7 @@ las manos paran al instante; Esc dos veces también corta cualquier respuesta de
 | "Investigá X en segundo plano" / "…y avisame cuando termines" | trabaja en otra sesión y te avisa cuando está listo |
 | "Pará" / "Jarvis, …" mientras habla | lo corta |
 | "Acompañame" / "Modo copiloto" | modo copiloto: mira en vivo y te va guiando |
+| "Cerrá esta pestaña" / "Cerrá la pestaña del correo" / "Cerrá Chrome" | en modo copiloto, con `copilot_hands` prendido |
 | "Dejá de acompañarme" / "Desactivá el modo copiloto" | vuelve a lo normal |
 
 ## El panel
