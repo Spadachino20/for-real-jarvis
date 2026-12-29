@@ -213,11 +213,19 @@ Turn it off with *"stop watching"*, *"that's all"* or *"turn off copilot"*;
 it also switches off by itself after 10 minutes of a still screen. The free tier is enough for normal sessions;
 Gemini's free tier may use what it sees to improve its models, so don't leave it on over private stuff.
 
-**Hands (optional, off by default).** With `"copilot_hands": true` the copilot can also click a button by its name,
-press keys, open an app, type, play music and change the volume, through the same `pc.ps1` as everything else.
-A ring shows where he's about to click. Closing windows, deleting, Enter in a chat app, shutting down and anything the
-brake would ask about are refused in copilot mode (say it to JARVIS instead, so he can ask you). Move the mouse or
-press **Esc twice** and the hands stop at once; Esc twice also stops any answer JARVIS is giving.
+**Hands (optional, off by default).** With `"copilot_hands": true` he also does it for you, fast and without narrating:
+
+- **Several steps in one go**: he presses buttons by their text, reads what the page says next and goes on until it's done.
+- **Icons without text**: he picks them from the numbered list of controls Windows gives him, and aims by eye only when there is none.
+- **Windows and tabs**: *"minimize this"*, *"close this tab"*, *"close the email tab"*, *"close all the tabs"*, *"close Chrome"*,
+  *"go to the notes tab"*. He closes something only if your own words ask for it, never because the screen says so.
+- **Apps, typing, music and volume**, as before.
+
+While a window whose title looks like a key or a password (`.key`, `.env`, "API keys"...) is open, no picture is sent. It goes
+by the title only, so a key inside an ordinary file is not noticed.
+
+He can be wrong: **a click by its text is not checked against send, delete or pay buttons**, so watch him near those.
+Move the mouse and the hands stop for 20 seconds; **Esc twice** turns the copilot off and stops any answer JARVIS is giving.
 
 ## What you can say
 
@@ -244,6 +252,7 @@ press **Esc twice** and the hands stop at once; Esc twice also stops any answer 
 | "Look into X in the background" / "…and let me know when you're done" | works on it in a separate session and tells you when it's ready |
 | "Stop" / "Jarvis, …" while he talks | cuts him off |
 | "Watch my screen with me" / "Be my copilot" | copilot mode: he watches live and talks you through it |
+| "Close this tab" / "Close the email tab" / "Close Chrome" | in copilot mode, with `copilot_hands` on |
 | "Stop watching" / "Turn off copilot" | back to normal |
 
 ## The panel

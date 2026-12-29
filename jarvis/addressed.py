@@ -73,6 +73,20 @@ _REPLY = re.compile(r"^\W*(?:s[ií]|no|dale|claro|ok|okay|gracias|proced[eé]\w*
                     r"contin[uú]a|m[aá]s|otra|otro|eso|exacto|yes|yeah|no thanks|go ahead|do it|stop|continue)\W*$", re.I)
 
 
+# said around a short command without changing it: "oye Jarvis, ¿qué hora es, señor?" is still just "qué hora es"
+_AROUND = (r"(?:oye|oi[eí]|hey|ey|che|ok|okay|bueno|dale|y|and|entonces|so|(?:j|y|h)arv(?:is|iz|ix|i)|por favor|porfa|please|"
+           r"se[nñ]or|sir|ahora|ahorita|ya|now|disculp[aá]|perd[oó]n|sorry|una pregunta)")
+_LEAD_IN = (r"(?:(?:me |nos )?(?:dec[ií]s|dices|dec[ií]me|dime|sab[eé]s|sabes|pod[eé]s decirme|puedes decirme|"
+            r"tell me|do you know|can you tell me)\s+)?")
+
+
+def only(pattern: str, text: str) -> bool:
+    """True only if the WHOLE phrase is that command, give or take his name, "oye", "por favor", "señor".
+    A local shortcut answers instantly without the agent, so it must never take a question that asks more:
+    "qué hora es" yes; "a qué hora es el GOTY en Bolivia" no (the agent answers that, and can look it up)."""
+    return bool(re.fullmatch(rf"\W*(?:{_AROUND}\W+)*{_LEAD_IN}(?:{pattern})(?:\W+{_AROUND})*\W*", text.strip(), re.I))
+
+
 def name_at_end(text: str) -> str | None:
     """"¿Qué hora es, Jarvis?" -> "¿Qué hora es". Not "estoy trabajando en Jarvis" (about him, not to him)."""
     m = _NAME_END.match(text.strip())
@@ -110,4 +124,10 @@ if __name__ == "__main__":
     assert decide("oye explicame qué es eso", True) == "no" and decide("siguiente canción", False) == "yes"
     assert name_at_end("¿Qué hora es, Jarvis?") == "¿Qué hora es" and name_at_end("No estoy trabajando ahora en Jarvix.") is None
     assert name_at_end("Hablaré rápido esto de Jarvis") is None and name_at_end("abrí Discord Jarvis.") == "abrí Discord"
+    _T = r"qu[eé] hora es"
+    for t in ("qué hora es", "¿Qué hora es, Jarvis?", "oye jarvis que hora es", "Jarvis, ¿me decís qué hora es, señor?", "y qué hora es ahora"):
+        assert only(_T, t), t
+    for t in ("jarvis a que hora es el goty 2029 en bolivia", "qué hora es en Japón", "jarvis te pregunte a que hora el goty 2026 en bolivia",
+              "a qué hora es el partido", "qué hora es allá y cuánto falta"):
+        assert not only(_T, t), t
     print("addressed ok")
