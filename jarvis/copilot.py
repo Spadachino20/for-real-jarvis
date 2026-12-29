@@ -850,7 +850,6 @@ class Copilot:
 
     def _look(self, last=None):
         """Sends the screen if it changed from `last` (a thumbnail; None = always). Returns the thumbnail to compare with next."""
-        from PIL import ImageGrab
         from . import hands_win
         shown = hands_win.secret_open()
         if shown != self.private:
@@ -858,6 +857,7 @@ class Copilot:
             self.private = shown
         if shown or time.time() < self.private_until:
             return last
+        from PIL import ImageGrab
         shot = ImageGrab.grab()
         if hands_win.secret_open():  # it opened just now
             return last
